@@ -1,0 +1,26 @@
+export function formatCurrency(amount: number): string {
+  return '৳' + amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+export function getCart(): any[] {
+  if (typeof window === 'undefined') return []
+  try { return JSON.parse(localStorage.getItem('member_cart') || '[]') } catch { return [] }
+}
+
+export function saveCart(items: any[]) {
+  localStorage.setItem('member_cart', JSON.stringify(items))
+}
+
+export function getMemberToken(): string | null {
+  if (typeof window === 'undefined') return null
+  return localStorage.getItem('member_token')
+}
+
+export function setMemberToken(token: string) {
+  localStorage.setItem('member_token', token)
+}
+
+export function clearMemberSession() {
+  localStorage.removeItem('member_token')
+  localStorage.removeItem('member_data')
+}

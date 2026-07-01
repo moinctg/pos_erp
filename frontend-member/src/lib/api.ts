@@ -1,0 +1,103 @@
+import axios from 'axios'
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+
+const api = axios.create({
+  baseURL: API_BASE,
+  headers: { 'Content-Type': 'application/json' },
+})
+
+api.interceptors.request.use((config) => {
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('member_token')
+    if (token) config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+export default api
+
+export const storeAPI = {
+  products: {
+    list: (params?: any) => api.get('/products/', { params }),
+    get: (id: string) => api.get(`/products/${id}`),
+    categories: () => api.get('/products/categories'),
+    related: (id: string) => api.get(`/ecommerce/products/${id}/related`),
+    reviews: (id: string) => api.get(`/ecommerce/reviews/${id}`),
+  },
+  cart: {
+    checkout: (data: any) => api.post('/orders/', data),
+    validateCoupon: (code: string, total: number) =>
+      api.get('/coupons/validate', { params: { code, cart_total: total } }),
+  },
+  orders: {
+    list: (params?: any) => api.get('/orders/', { params }),
+    get: (id: string) => api.get(`/orders/${id}`),
+  },
+  members: {
+    login: (phone: string, membershipNumber: string) =>
+      api.post('/members/login', { phone, membership_number: membershipNumber }),
+    profile: () => api.get('/members/me'),
+    contributions: () => api.get('/members/me/contributions'),
+    updateProfile: (data: any) => api.put('/members/me', data),
+    obligation: (memberId: string, year?: number, month?: number) =>
+      api.get(`/members/monthly-obligation/check/${memberId}`, { params: { year, month } }),
+  },
+  ecommerce: {
+    wishlist: {
+      list: () => api.get('/ecommerce/wishlist'),
+      add: (productId: string, memberId: string) =>
+        api.post(`/ecommerce/wishlist/${productId}`, null, { params: { member_id: memberId } }),
+      remove: (productId: string, memberId: string) =>
+        api.delete(`/ecommerce/wishlist/${productId}`, { params: { member_id: memberId } }),
+    },
+    reviews: {
+      create: (productId: string, memberId: string, rating: number, title?: string, comment?: string) =>
+        api.post(`/ecommerce/reviews/${productId}`, null, {
+          params: { member_id: memberId, rating, title, comment },
+        }),
+    },
+    recommendations: (memberId: string) =>
+      api.get(`/ecommerce/member/${memberId}/recommendations`),
+  },
+  monthlyObligation: {
+    report: (year?: number, month?: number) =>
+      api.get('/members/monthly-obligation/report', { params: { year, month } }),
+    summary: () => api.get('/members/monthly-obligation/summary'),
+    nonCompliant: (year?: number, month?: number) =>
+      api.get('/members/monthly-obligation/non-compliant', { params: { year, month } }),
+  },
+}
+
+export interface Product {
+  id: string
+  sku: string
+  barcode?: string
+  name: string
+  description?: string
+  category_id?: string
+  category_name?: string
+  subcategory_name?: string
+  brand_name?: string
+  unit_name?: string
+  purchase_price: number
+  selling_price: number
+  member_price?: number
+  wholesale_price?: number
+  has_expiry: boolean
+  is_active: boolean
+  current_stock?: number
+  image_url?: string
+  created_at: string
+}
+
+export interface Category {
+  id: string
+  name: string
+  subcategories?: { id: string; name: string }[]
+}
+
+export interface CartItem {
+  product: Product
+  quantity: number
+}

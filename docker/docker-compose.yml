@@ -1,0 +1,108 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pos_erp_postgres
+    environment:
+      POSTGRES_DB: pos_erp
+      POSTGRES_USER: pos_erp_user
+      POSTGRES_PASSWORD: pos_erp_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: pos_erp_redis
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: pos_erp_rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    container_name: pos_erp_minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    restart: unless-stopped
+
+  backend-api:
+    build:
+      context: ../backend-api
+      dockerfile: ../docker/Dockerfile.backend
+    container_name: pos_erp_api
+    environment:
+      DATABASE_URL: postgresql+asyncpg://pos_erp_user:pos_erp_pass@postgres:5432/pos_erp
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${SECRET_KEY:-change-this-secret-key}
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  frontend-admin:
+    build:
+      context: ../frontend-admin
+      dockerfile: ../docker/Dockerfile.frontend
+    container_name: pos_erp_frontend
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend-api
+    restart: unless-stopped
+
+  ai-service:
+    build:
+      context: ../ai-service
+      dockerfile: ../docker/Dockerfile.ai
+    container_name: pos_erp_ai
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "8001:8001"
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine
+    container_name: pos_erp_nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ../docker/nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ../docker/nginx/sites:/etc/nginx/sites-enabled
+    depends_on:
+      - backend-api
+      - frontend-admin
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:

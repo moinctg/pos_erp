@@ -1,0 +1,340 @@
+'use client'
+
+import { useState, useCallback, useEffect } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { productsAPI, posAPI, membersAPI } from '@/lib/api'
+import { formatCurrency } from '@/lib/utils'
+import { Card } from '@/components/ui/Card'
+import { toast } from 'sonner'
+import { Search, Trash2, Plus, Minus, User, Barcode, ShoppingCart } from 'lucide-react'
+
+interface CartItem {
+  product_id: string
+  name: string
+  sku: string
+  barcode?: string
+  quantity: number
+  unit_price: number
+  member_price?: number
+  discount_percent: number
+  total_price: number
+  is_member_price: boolean
+}
+
+export default function POSPage() {
+  const queryClient = useQueryClient()
+  const [barcode, setBarcode] = useState('')
+  const [cart, setCart] = useState<CartItem[]>([])
+  const [memberId, setMemberId] = useState('')
+  const [memberInfo, setMemberInfo] = useState<any>(null)
+  const [paymentMethod, setPaymentMethod] = useState('cash')
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const { data: searchResults } = useQuery({
+    queryKey: ['pos-search', searchTerm],
+    queryFn: () => productsAPI.list({ search: searchTerm, size: 10 }).then((r) => r.data),
+    enabled: searchTerm.length > 1,
+  })
+
+  const addToCart = useCallback((product: any, isMemberPrice = false) => {
+    setCart((prev) => {
+      const existing = prev.find((item) => item.product_id === product.id)
+      if (existing) {
+        return prev.map((item) =>
+          item.product_id === product.id
+            ? {
+                ...item,
+                quantity: item.quantity + 1,
+                total_price: (item.quantity + 1) * (isMemberPrice ? (product.member_price || product.selling_price) : product.selling_price) * (1 - item.discount_percent / 100),
+              }
+            : item
+        )
+      }
+      const price = isMemberPrice ? (product.member_price || product.selling_price) : product.selling_price
+      return [
+        ...prev,
+        {
+          product_id: product.id,
+          name: product.name,
+          sku: product.sku,
+          barcode: product.barcode,
+          quantity: 1,
+          unit_price: price,
+          member_price: product.member_price,
+          discount_percent: 0,
+          total_price: price,
+          is_member_price: isMemberPrice,
+        },
+      ]
+    })
+  }, [])
+
+  const handleBarcodeSearch = async () => {
+    if (!barcode.trim()) return
+    try {
+      const res = await productsAPI.getByBarcode(barcode.trim())
+      addToCart(res.data)
+      setBarcode('')
+    } catch {
+      toast.error('Product not found')
+    }
+  }
+
+  const updateQuantity = (productId: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.product_id === productId
+            ? { ...item, quantity: Math.max(0, item.quantity + delta) }
+            : item
+        )
+        .filter((item) => item.quantity > 0)
+    )
+  }
+
+  const removeItem = (productId: string) => {
+    setCart((prev) => prev.filter((item) => item.product_id !== productId))
+  }
+
+  const lookupMember = async () => {
+    if (!memberId.trim()) return
+    try {
+      const res = await membersAPI.list({ search: memberId })
+      if (res.data.items?.length > 0) {
+        const member = res.data.items[0]
+        setMemberInfo(member)
+        toast.success(`Member: ${member.full_name}`)
+        setCart((prev) => prev.map((item) => ({
+          ...item,
+          unit_price: member.member_price || item.unit_price,
+          is_member_price: true,
+          total_price: item.quantity * (member.member_price || item.unit_price),
+        })))
+      }
+    } catch {
+      toast.error('Member not found')
+    }
+  }
+
+  const subtotal = cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0)
+  const discount = cart.reduce((sum, item) => sum + item.total_price * (item.discount_percent / 100), 0)
+  const total = subtotal - discount
+
+  const createOrderMutation = useMutation({
+    mutationFn: (data: any) => posAPI.orders.create(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['pos-orders'] })
+      toast.success('Order completed successfully!')
+      setCart([])
+      setMemberInfo(null)
+      setMemberId('')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Order failed'),
+  })
+
+  const handleCheckout = () => {
+    if (cart.length === 0) {
+      toast.error('Cart is empty')
+      return
+    }
+    createOrderMutation.mutate({
+      order_type: 'pos',
+      member_id: memberInfo?.id || null,
+      customer_name: memberInfo?.full_name || 'Walk-in Customer',
+      payment_method: paymentMethod,
+      items: cart.map((item) => ({
+        product_id: item.product_id,
+        quantity: item.quantity,
+        unit_price: item.unit_price,
+        discount_percent: item.discount_percent,
+        is_member_price: item.is_member_price,
+      })),
+    })
+  }
+
+  return (
+    <div className="flex gap-6 h-[calc(100vh-8rem)]">
+      <div className="flex-1 flex flex-col gap-4">
+        <div className="flex gap-4">
+          <div className="flex-1 relative">
+            <Barcode className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input
+              type="text"
+              value={barcode}
+              onChange={(e) => setBarcode(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleBarcodeSearch()}
+              placeholder="Scan barcode or type barcode number..."
+              className="w-full pl-10 pr-4 py-3 border-2 rounded-lg text-lg focus:ring-2 focus:ring-blue-500 outline-none"
+              autoFocus
+            />
+          </div>
+          <div className="relative">
+            <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input
+              type="text"
+              value={memberId}
+              onChange={(e) => setMemberId(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && lookupMember()}
+              placeholder="Member ID/Phone"
+              className="pl-10 pr-4 py-3 border-2 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none w-60"
+            />
+          </div>
+        </div>
+
+        {memberInfo && (
+          <div className="bg-green-50 border border-green-200 rounded-lg p-3 flex items-center justify-between">
+            <div>
+              <span className="font-medium text-green-800">{memberInfo.full_name}</span>
+              <span className="text-sm text-green-600 ml-3">Points: {memberInfo.loyalty_points}</span>
+            </div>
+            <button
+              onClick={() => { setMemberInfo(null); setMemberId('') }}
+              className="text-sm text-red-600 hover:text-red-800"
+            >
+              Clear
+            </button>
+          </div>
+        )}
+
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search products..."
+            className="w-full pl-10 pr-4 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+          />
+        </div>
+
+        {searchTerm && searchResults?.items && (
+          <Card className="max-h-60 overflow-y-auto">
+            {searchResults.items.map((product: any) => (
+              <div
+                key={product.id}
+                onClick={() => { addToCart(product, !!memberInfo); setSearchTerm('') }}
+                className="flex items-center justify-between px-4 py-3 hover:bg-gray-50 cursor-pointer border-b"
+              >
+                <div>
+                  <p className="font-medium text-sm">{product.name}</p>
+                  <p className="text-xs text-gray-400">{product.sku}</p>
+                </div>
+                <div className="text-right">
+                  <p className="font-medium">{formatCurrency(product.selling_price)}</p>
+                  {product.member_price && <p className="text-xs text-green-600">Member: {formatCurrency(product.member_price)}</p>}
+                </div>
+              </div>
+            ))}
+          </Card>
+        )}
+
+        <Card className="flex-1 overflow-hidden flex flex-col">
+          <div className="flex-1 overflow-y-auto">
+            {cart.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-full text-gray-400 py-16">
+                <ShoppingCart className="w-16 h-16 mb-4" />
+                <p className="text-lg">Cart is empty</p>
+                <p className="text-sm">Scan barcode or search products</p>
+              </div>
+            ) : (
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 sticky top-0">
+                  <tr>
+                    <th className="text-left px-4 py-2 font-medium text-gray-600">Product</th>
+                    <th className="text-center px-4 py-2 font-medium text-gray-600 w-32">Qty</th>
+                    <th className="text-right px-4 py-2 font-medium text-gray-600">Price</th>
+                    <th className="text-right px-4 py-2 font-medium text-gray-600">Total</th>
+                    <th className="w-10"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cart.map((item) => (
+                    <tr key={item.product_id} className="border-b hover:bg-gray-50">
+                      <td className="px-4 py-3">
+                        <p className="font-medium">{item.name}</p>
+                        <p className="text-xs text-gray-400">{item.sku}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-center gap-2">
+                          <button onClick={() => updateQuantity(item.product_id, -1)} className="p-1 hover:bg-gray-200 rounded"><Minus className="w-3 h-3" /></button>
+                          <span className="w-8 text-center font-medium">{item.quantity}</span>
+                          <button onClick={() => updateQuantity(item.product_id, 1)} className="p-1 hover:bg-gray-200 rounded"><Plus className="w-3 h-3" /></button>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right">{formatCurrency(item.unit_price)}</td>
+                      <td className="px-4 py-3 text-right font-medium">{formatCurrency(item.quantity * item.unit_price)}</td>
+                      <td className="px-4 py-3">
+                        <button onClick={() => removeItem(item.product_id)} className="p-1 hover:bg-red-100 rounded text-red-500">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      <div className="w-80 flex flex-col gap-4">
+        <Card className="p-6">
+          <h3 className="font-semibold text-gray-900 mb-4">Order Summary</h3>
+          <div className="space-y-3">
+            <div className="flex justify-between text-sm">
+              <span className="text-gray-500">Subtotal</span>
+              <span>{formatCurrency(subtotal)}</span>
+            </div>
+            <div className="flex justify-between text-sm">
+              <span className="text-gray-500">Discount</span>
+              <span className="text-red-500">-{formatCurrency(discount)}</span>
+            </div>
+            {memberInfo && (
+              <div className="flex justify-between text-xs text-green-600">
+                <span>Member Price Applied</span>
+              </div>
+            )}
+            <div className="border-t pt-3">
+              <div className="flex justify-between text-lg font-bold">
+                <span>Total</span>
+                <span>{formatCurrency(total)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <label className="block text-sm font-medium text-gray-700 mb-2">Payment Method</label>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { value: 'cash', label: 'Cash' },
+                { value: 'mobile_banking', label: 'Mobile Banking' },
+                { value: 'card', label: 'Card' },
+                { value: 'member_credit', label: 'Credit' },
+              ].map((method) => (
+                <button
+                  key={method.value}
+                  onClick={() => setPaymentMethod(method.value)}
+                  className={`px-3 py-2 text-sm rounded-lg border transition ${
+                    paymentMethod === method.value
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'hover:bg-gray-50'
+                  }`}
+                >
+                  {method.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            onClick={handleCheckout}
+            disabled={cart.length === 0 || createOrderMutation.isPending}
+            className="w-full mt-4 py-3 bg-green-600 text-white rounded-lg font-medium text-lg hover:bg-green-700 transition disabled:opacity-50"
+          >
+            {createOrderMutation.isPending ? 'Processing...' : `Pay ${formatCurrency(total)}`}
+          </button>
+        </Card>
+      </div>
+    </div>
+  )
+}

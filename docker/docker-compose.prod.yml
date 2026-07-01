@@ -1,0 +1,155 @@
+version: '3.8'
+
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: pos_erp
+      POSTGRES_USER: pos_erp_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-pos_erp_pass}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+        reservations:
+          memory: 512M
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pos_erp_user -d pos_erp"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    volumes:
+      - redis_data:/data
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  rabbitmq:
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-pos_erp}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-pos_erp_pass}
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  minio:
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+    volumes:
+      - minio_data:/data
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  backend-api:
+    build:
+      context: ../
+      dockerfile: docker/Dockerfile.backend
+    image: pos_erp/backend-api:${TAG:-latest}
+    environment:
+      DATABASE_URL: postgresql+asyncpg://pos_erp_user:${DB_PASSWORD:-pos_erp_pass}@postgres:5432/pos_erp
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-pos_erp}:${RABBITMQ_PASS:-pos_erp_pass}@rabbitmq:5672/
+      AI_SERVICE_URL: http://ai-service:8001
+      AI_ENABLED: ${AI_ENABLED:-true}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-WARNING}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:3000"]}
+      RATE_LIMIT_ENABLED: "true"
+      RATE_LIMIT_DEFAULT: 120/minute
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+        reservations:
+          memory: 512M
+
+  frontend-admin:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.frontend
+    image: pos_erp/frontend-admin:${TAG:-latest}
+    environment:
+      NEXT_PUBLIC_API_URL: /api/v1
+      NEXT_TELEMETRY_DISABLED: "1"
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - backend-api
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+
+  ai-service:
+    build:
+      context: ../
+      dockerfile: docker/Dockerfile.ai
+    image: pos_erp/ai-service:${TAG:-latest}
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "127.0.0.1:8001:8001"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 1G
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ../docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../docker/nginx/sites:/etc/nginx/sites-enabled:ro
+      - ../docker/nginx/ssl:/etc/nginx/ssl:ro
+      - certbot_data:/var/www/certbot
+    depends_on:
+      - backend-api
+      - frontend-admin
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  minio_data:
+    driver: local
+  certbot_data:
+    driver: local

@@ -1,0 +1,101 @@
+import uuid
+from datetime import datetime, date, timezone
+from sqlalchemy import Column, String, Boolean, DateTime, Date, Float, Integer, Text, Enum as SAEnum
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship
+from sqlalchemy import ForeignKey
+import enum
+
+from app.core.database import Base
+
+
+class MembershipStatus(str, enum.Enum):
+    PENDING = "pending"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    TERMINATED = "terminated"
+
+
+class Member(Base):
+    __tablename__ = "members"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    member_id = Column(String(20), unique=True, nullable=False, index=True)
+    membership_number = Column(String(20), unique=True, nullable=False, index=True)
+    full_name = Column(String(255), nullable=False)
+    phone = Column(String(20), unique=True, nullable=False, index=True)
+    email = Column(String(255), nullable=True)
+    nid_number = Column(String(50), unique=True, nullable=True)
+    date_of_birth = Column(Date, nullable=True)
+    gender = Column(String(10), nullable=True)
+    occupation = Column(String(255), nullable=True)
+    present_address = Column(Text, nullable=True)
+    permanent_address = Column(Text, nullable=True)
+    division = Column(String(100), nullable=True)
+    district = Column(String(100), nullable=True)
+    upazila = Column(String(100), nullable=True)
+    profile_image = Column(String(500), nullable=True)
+
+    status = Column(SAEnum(MembershipStatus), default=MembershipStatus.PENDING)
+    credit_limit = Column(Float, default=0.0)
+    monthly_contribution = Column(Float, default=0.0)
+    total_contribution = Column(Float, default=0.0)
+    loyalty_points = Column(Integer, default=0)
+    total_purchases = Column(Float, default=0.0)
+    purchase_count = Column(Integer, default=0)
+    approved_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    join_date = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+    family_members = relationship("MemberFamily", back_populates="member", cascade="all, delete-orphan")
+    contributions = relationship("MemberContribution", back_populates="member", cascade="all, delete-orphan")
+    member_card = relationship("MemberCard", back_populates="member", uselist=False, cascade="all, delete-orphan")
+    orders = relationship("Order", back_populates="member")
+
+
+class MemberFamily(Base):
+    __tablename__ = "member_family"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=False)
+    name = Column(String(255), nullable=False)
+    relation = Column(String(50), nullable=False)
+    age = Column(Integer, nullable=True)
+    occupation = Column(String(255), nullable=True)
+    phone = Column(String(20), nullable=True)
+
+    member = relationship("Member", back_populates="family_members")
+
+
+class MemberContribution(Base):
+    __tablename__ = "member_contributions"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=False)
+    amount = Column(Float, nullable=False)
+    payment_method = Column(String(50), nullable=False)
+    transaction_id = Column(String(100), nullable=True)
+    month = Column(Integer, nullable=False)
+    year = Column(Integer, nullable=False)
+    paid_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    notes = Column(Text, nullable=True)
+
+    member = relationship("Member", back_populates="contributions")
+
+
+class MemberCard(Base):
+    __tablename__ = "member_cards"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=False)
+    card_number = Column(String(50), unique=True, nullable=False)
+    qr_code_data = Column(Text, nullable=True)
+    qr_code_image = Column(String(500), nullable=True)
+    issued_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    expires_at = Column(Date, nullable=True)
+    is_active = Column(Boolean, default=True)
+
+    member = relationship("Member", back_populates="member_card")

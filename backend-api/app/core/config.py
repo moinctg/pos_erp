@@ -1,0 +1,66 @@
+from pydantic_settings import BaseSettings
+from typing import Optional
+
+
+class Settings(BaseSettings):
+    PROJECT_NAME: str = "POS ERP System"
+    VERSION: str = "1.0.0"
+    API_V1_STR: str = "/api/v1"
+
+    DATABASE_URL: str = "postgresql+asyncpg://user:password@localhost:5432/pos_erp"
+    REDIS_URL: str = "redis://localhost:6379/0"
+    SECRET_KEY: str = "change-this-in-production-use-a-strong-random-key"
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    OPENAI_API_KEY: Optional[str] = None
+    MINIO_ENDPOINT: str = "localhost:9000"
+    MINIO_ACCESS_KEY: str = "minioadmin"
+    MINIO_SECRET_KEY: str = "minioadmin"
+    RABBITMQ_URL: str = "amqp://guest:guest@localhost:5672/"
+    ELASTICSEARCH_URL: str = "http://localhost:9200"
+
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: Optional[int] = 587
+    SMTP_USER: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    SMTP_FROM_EMAIL: Optional[str] = None
+    SMTP_FROM_NAME: str = "POS ERP"
+    SMTP_USE_TLS: bool = True
+
+    TWILIO_ACCOUNT_SID: Optional[str] = None
+    TWILIO_AUTH_TOKEN: Optional[str] = None
+    TWILIO_SMS_FROM: Optional[str] = None
+    TWILIO_WHATSAPP_FROM: Optional[str] = None
+
+    AI_SERVICE_URL: str = "http://localhost:8001"
+    AI_ENABLED: bool = True
+
+    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://localhost:3001"]
+
+    SENTRY_DSN: Optional[str] = None
+    SENTRY_ENVIRONMENT: str = "development"
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.1
+
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_DEFAULT: str = "60/minute"
+
+    LOG_LEVEL: str = "INFO"
+
+    MFA_ISSUER_NAME: str = "POS ERP"
+
+    # SSO / OAuth2
+    OAUTH_GOOGLE_CLIENT_ID: Optional[str] = None
+    OAUTH_GOOGLE_CLIENT_SECRET: Optional[str] = None
+    OAUTH_MICROSOFT_CLIENT_ID: Optional[str] = None
+    OAUTH_MICROSOFT_CLIENT_SECRET: Optional[str] = None
+    OAUTH_GITHUB_CLIENT_ID: Optional[str] = None
+    OAUTH_GITHUB_CLIENT_SECRET: Optional[str] = None
+
+    class Config:
+        env_file = ".env"
+        case_sensitive = True
+
+
+settings = Settings()

@@ -1,0 +1,194 @@
+import axios from 'axios'
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+
+const api = axios.create({
+  baseURL: API_BASE,
+  headers: { 'Content-Type': 'application/json' },
+})
+
+api.interceptors.request.use((config) => {
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('access_token')
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`
+    }
+  }
+  return config
+})
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    if (error.response?.status === 401) {
+      localStorage.removeItem('access_token')
+      if (typeof window !== 'undefined') {
+        window.location.href = '/auth/login'
+      }
+    }
+    return Promise.reject(error)
+  }
+)
+
+export default api
+
+export const authAPI = {
+  login: (username: string, password: string) =>
+    api.post('/auth/login', { username, password }),
+  loginMFA: (username: string, password: string, totpCode: string) =>
+    api.post('/auth/login/mfa', { username, password, totp_code: totpCode }),
+  register: (data: any) => api.post('/auth/register', data),
+  refresh: (refreshToken: string) =>
+    api.post('/auth/refresh', { refresh_token: refreshToken }),
+  mfa: {
+    setup: (password: string) =>
+      api.post('/auth/mfa/setup', null, { params: { password } }),
+    enable: (totpCode: string) =>
+      api.post('/auth/mfa/enable', { totp_code: totpCode }),
+    disable: (totpCode: string) =>
+      api.post('/auth/mfa/disable', { totp_code: totpCode }),
+    status: () => api.get('/auth/mfa/status'),
+    qrcode: () => api.get('/auth/mfa/qrcode', { responseType: 'blob' }),
+  },
+}
+
+export const membersAPI = {
+  list: (params?: any) => api.get('/members/', { params }),
+  get: (id: string) => api.get(`/members/${id}`),
+  create: (data: any) => api.post('/members/', data),
+  update: (id: string, data: any) => api.put(`/members/${id}`, data),
+  approve: (id: string) => api.post(`/members/${id}/approve`),
+  addFamily: (id: string, data: any) => api.post(`/members/${id}/family`, data),
+  addContribution: (id: string, data: any) =>
+    api.post(`/members/${id}/contributions`, data),
+}
+
+export const productsAPI = {
+  list: (params?: any) => api.get('/products/', { params }),
+  get: (id: string) => api.get(`/products/${id}`),
+  getByBarcode: (barcode: string) => api.get(`/products/barcode/${barcode}`),
+  create: (data: any) => api.post('/products/', data),
+  update: (id: string, data: any) => api.put(`/products/${id}`, data),
+  categories: {
+    list: () => api.get('/products/categories'),
+    create: (data: any) => api.post('/products/categories', data),
+  },
+  brands: {
+    list: () => api.get('/products/brands'),
+    create: (data: any) => api.post('/products/brands', data),
+  },
+  units: {
+    list: () => api.get('/products/units'),
+    create: (data: any) => api.post('/products/units', data),
+  },
+}
+
+export const posAPI = {
+  sessions: {
+    list: () => api.get('/pos/sessions'),
+    create: (data: any) => api.post('/pos/sessions', data),
+    close: (id: string, data: any) => api.post(`/pos/sessions/${id}/close`, data),
+  },
+  orders: {
+    list: (params?: any) => api.get('/pos/orders', { params }),
+    get: (id: string) => api.get(`/pos/orders/${id}`),
+    create: (data: any) => api.post('/pos/orders', data),
+  },
+  todaySummary: () => api.get('/pos/today/summary'),
+}
+
+export const vendorsAPI = {
+  list: (params?: any) => api.get('/vendors/', { params }),
+  get: (id: string) => api.get(`/vendors/${id}`),
+  create: (data: any) => api.post('/vendors/', data),
+  update: (id: string, data: any) => api.put(`/vendors/${id}`, data),
+}
+
+export const inventoryAPI = {
+  warehouses: {
+    list: () => api.get('/inventory/warehouses'),
+    create: (data: any) => api.post('/inventory/warehouses', data),
+    update: (id: string, data: any) => api.put(`/inventory/warehouses/${id}`, data),
+  },
+  stock: {
+    list: (params?: any) => api.get('/inventory/stock', { params }),
+    get: (productId: string) => api.get(`/inventory/stock/${productId}`),
+  },
+  stockIn: (data: any) => api.post('/inventory/stock-in', data),
+  stockOut: (data: any) => api.post('/inventory/stock-out', data),
+  transfer: (data: any) => api.post('/inventory/transfer', data),
+  adjust: (data: any) => api.post('/inventory/adjust', data),
+  reorderLevel: (data: any) => api.post('/inventory/reorder-level', data),
+  movements: (params?: any) => api.get('/inventory/movements', { params }),
+  batches: {
+    list: (params?: any) => api.get('/inventory/batches', { params }),
+    create: (data: any) => api.post('/inventory/batches', data),
+  },
+  lowStockAlerts: () => api.get('/inventory/low-stock-alerts'),
+}
+
+export const purchasesAPI = {
+  list: (params?: any) => api.get('/purchases/', { params }),
+  get: (id: string) => api.get(`/purchases/${id}`),
+  create: (data: any) => api.post('/purchases/', data),
+  update: (id: string, data: any) => api.put(`/purchases/${id}`, data),
+  approve: (id: string) => api.post(`/purchases/${id}/approve`),
+  receive: (id: string, data: any) => api.post(`/purchases/${id}/receive`, data),
+  cancel: (id: string) => api.post(`/purchases/${id}/cancel`),
+  vendorPerformance: () => api.get('/purchases/vendors/performance'),
+  supplierComparison: (params: any) => api.get('/purchases/comparison/suppliers', { params }),
+}
+
+export const deliveryAPI = {
+  dashboard: () => api.get('/delivery/dashboard'),
+  boys: () => api.get('/delivery/boys'),
+  orders: (params?: any) => api.get('/delivery/orders', { params }),
+  assign: (data: any) => api.post('/delivery/assign', data),
+  updateStatus: (data: any) => api.post('/delivery/status', data),
+  calculateCharge: (data: any) => api.post('/delivery/calculate-charge', data),
+  myDeliveries: (params?: any) => api.get('/delivery/my-deliveries', { params }),
+}
+
+export const crmAPI = {
+  segments: () => api.get('/crm/segments'),
+  campaigns: {
+    list: (params?: any) => api.get('/crm/campaigns', { params }),
+    create: (data: any) => api.post('/crm/campaigns', data),
+    update: (id: string, data: any) => api.put(`/crm/campaigns/${id}`, data),
+    send: (id: string) => api.post(`/crm/campaigns/${id}/send`),
+    delete: (id: string) => api.delete(`/crm/campaigns/${id}`),
+  },
+  notifications: {
+    list: (params?: any) => api.get('/crm/notifications', { params }),
+    send: (data: any) => api.post('/crm/notifications', data),
+  },
+  birthdays: () => api.get('/crm/birthdays'),
+  renewals: () => api.get('/crm/renewals'),
+}
+
+export const dashboardAPI = {
+  summary: () => api.get('/dashboard/summary'),
+  topProducts: (params?: any) => api.get('/dashboard/top-products', { params }),
+  revenueChart: (params?: any) => api.get('/dashboard/revenue-chart', { params }),
+  aiAsk: (query: string) => api.get('/dashboard/ai-ask', { params: { query } }),
+  aiInventoryAlerts: () => api.get('/dashboard/ai/inventory-alerts'),
+  aiSupplierRecs: (params?: any) => api.get('/dashboard/ai/supplier-recommendations', { params }),
+  aiTrends: () => api.get('/dashboard/ai/trends'),
+  aiForecast: (productId: string) => api.get(`/dashboard/ai/forecast/${productId}`),
+}
+
+export const accountingAPI = {
+  seed: () => api.post('/accounting/seed'),
+  accounts: (params?: any) => api.get('/accounting/accounts', { params }),
+  createAccount: (data: any) => api.post('/accounting/accounts', data),
+  updateAccount: (id: string, data: any) => api.put(`/accounting/accounts/${id}`, data),
+  journalEntries: (params?: any) => api.get('/accounting/journal-entries', { params }),
+  createJournalEntry: (data: any) => api.post('/accounting/journal-entries', data),
+  trialBalance: (params?: any) => api.get('/accounting/trial-balance', { params }),
+  ledger: (accountId: string, params?: any) => api.get(`/accounting/ledger/${accountId}`, { params }),
+  profitLoss: (params?: any) => api.get('/accounting/profit-loss', { params }),
+  balanceSheet: (params?: any) => api.get('/accounting/balance-sheet', { params }),
+  cashBook: (params?: any) => api.get('/accounting/cash-book', { params }),
+  salesLedger: (params?: any) => api.get('/accounting/sales-ledger', { params }),
+  purchaseLedger: (params?: any) => api.get('/accounting/purchase-ledger', { params }),
+}

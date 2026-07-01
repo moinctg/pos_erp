@@ -1,0 +1,502 @@
+'use client'
+
+import { useState } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { purchasesAPI, vendorsAPI, productsAPI } from '@/lib/api'
+import { formatCurrency, formatDate } from '@/lib/utils'
+import { Card } from '@/components/ui/Card'
+import { toast } from 'sonner'
+import { Plus, Search, CheckCircle, XCircle, Truck, BarChart3, TrendingUp, DollarSign } from 'lucide-react'
+
+type Tab = 'orders' | 'create' | 'receive' | 'performance' | 'comparison'
+
+export default function PurchasesPage() {
+  const queryClient = useQueryClient()
+  const [tab, setTab] = useState<Tab>('orders')
+  const [page, setPage] = useState(1)
+  const [statusFilter, setStatusFilter] = useState('')
+  const [searchPo, setSearchPo] = useState('')
+
+  const { data: purchaseOrders, isLoading } = useQuery({
+    queryKey: ['purchase-orders', page, statusFilter],
+    queryFn: () => purchasesAPI.list({ page, size: 20, status: statusFilter || undefined }).then((r) => r.data),
+  })
+
+  const { data: vendors } = useQuery({
+    queryKey: ['vendors-list'],
+    queryFn: () => vendorsAPI.list({ size: 100 }).then((r) => r.data),
+  })
+
+  const { data: products } = useQuery({
+    queryKey: ['products-all'],
+    queryFn: () => productsAPI.list({ size: 200 }).then((r) => r.data),
+  })
+
+  const { data: performance } = useQuery({
+    queryKey: ['vendor-performance'],
+    queryFn: () => purchasesAPI.vendorPerformance().then((r) => r.data),
+    enabled: tab === 'performance',
+  })
+
+  const [poForm, setPoForm] = useState({
+    vendor_id: '', warehouse_id: '', expected_delivery_date: '', notes: '',
+    items: [{ product_id: '', quantity: 1, unit_price: 0 }],
+  })
+
+  const [receiveForm, setReceiveForm] = useState({
+    po_id: '', notes: '',
+    items: [] as { product_id: string; quantity: number; unit_price: number }[],
+  })
+
+  const [comparisonProduct, setComparisonProduct] = useState('')
+  const { data: comparison } = useQuery({
+    queryKey: ['supplier-comparison', comparisonProduct],
+    queryFn: () => purchasesAPI.supplierComparison({ product_id: comparisonProduct }).then((r) => r.data),
+    enabled: tab === 'comparison' && !!comparisonProduct,
+  })
+
+  const createMutation = useMutation({
+    mutationFn: (data: any) => purchasesAPI.create(data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['purchase-orders'] }); setTab('orders'); toast.success('Purchase order created') },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
+  })
+
+  const approveMutation = useMutation({
+    mutationFn: (id: string) => purchasesAPI.approve(id),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['purchase-orders'] }); toast.success('Order approved') },
+  })
+
+  const receiveMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: any }) => purchasesAPI.receive(id, data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['purchase-orders'] }); setTab('orders'); toast.success('Goods received') },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
+  })
+
+  const addItem = () => setPoForm({ ...poForm, items: [...poForm.items, { product_id: '', quantity: 1, unit_price: 0 }] })
+  const removeItem = (i: number) => setPoForm({ ...poForm, items: poForm.items.filter((_, idx) => idx !== i) })
+  const updateItem = (i: number, field: string, val: any) => {
+    const items = [...poForm.items]
+    items[i] = { ...items[i], [field]: val }
+    setPoForm({ ...poForm, items })
+  }
+
+  const handleCreatePO = (e: React.FormEvent) => {
+    e.preventDefault()
+    const items = poForm.items.filter((i) => i.product_id && i.quantity > 0)
+    if (items.length === 0) { toast.error('Add at least one item'); return }
+    createMutation.mutate({ ...poForm, items })
+  }
+
+  const loadPoForReceive = async (poId: string) => {
+    try {
+      const res = await purchasesAPI.get(poId)
+      const po = res.data
+      setReceiveForm({
+        po_id: poId,
+        notes: '',
+        items: po.items.filter((i: any) => i.quantity > i.received_quantity).map((i: any) => ({
+          product_id: i.product_id,
+          quantity: i.quantity - i.received_quantity,
+          unit_price: i.unit_price,
+        })),
+      })
+    } catch { toast.error('Failed to load PO') }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold text-gray-900">Purchase Management</h1>
+      </div>
+
+      <div className="flex gap-2 overflow-x-auto pb-2">
+        {[
+          { id: 'orders' as Tab, label: 'Purchase Orders', icon: Truck },
+          { id: 'create' as Tab, label: 'New PO', icon: Plus },
+          { id: 'receive' as Tab, label: 'Receive Goods', icon: CheckCircle },
+          { id: 'performance' as Tab, label: 'Vendor Performance', icon: BarChart3 },
+          { id: 'comparison' as Tab, label: 'Supplier Comparison', icon: TrendingUp },
+        ].map((t) => {
+          const Icon = t.icon
+          return (
+            <button key={t.id} onClick={() => setTab(t.id)}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition ${
+                tab === t.id ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-100 border'
+              }`}>
+              <Icon className="w-4 h-4" /> {t.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {tab === 'orders' && (
+        <Card>
+          <div className="p-4 border-b flex items-center gap-4">
+            <div className="relative flex-1 max-w-md">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <input type="text" value={searchPo} onChange={(e) => setSearchPo(e.target.value)}
+                placeholder="Search POs..." className="w-full pl-10 pr-4 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+            </div>
+            <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
+              className="px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+              <option value="">All Status</option>
+              <option value="draft">Draft</option>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="partially_received">Partially Received</option>
+              <option value="received">Received</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-gray-50">
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">PO #</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Vendor</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Warehouse</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Status</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Total</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Order Date</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Delivery</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-600">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {isLoading ? (
+                  <tr><td colSpan={8} className="text-center py-8 text-gray-400">Loading...</td></tr>
+                ) : purchaseOrders?.items?.length === 0 ? (
+                  <tr><td colSpan={8} className="text-center py-8 text-gray-400">No purchase orders</td></tr>
+                ) : (
+                  purchaseOrders?.items?.map((po: any) => (
+                    <tr key={po.id} className="border-b hover:bg-gray-50">
+                      <td className="px-4 py-3 font-mono text-xs font-medium">{po.po_number}</td>
+                      <td className="px-4 py-3">{po.vendor_name}</td>
+                      <td className="px-4 py-3 text-xs">{po.warehouse_name}</td>
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
+                          po.status === 'received' ? 'bg-green-100 text-green-800' :
+                          po.status === 'approved' ? 'bg-blue-100 text-blue-800' :
+                          po.status === 'cancelled' ? 'bg-red-100 text-red-800' :
+                          po.status === 'partially_received' ? 'bg-yellow-100 text-yellow-800' :
+                          'bg-gray-100 text-gray-600'
+                        }`}>{po.status.replace('_', ' ')}</span>
+                      </td>
+                      <td className="px-4 py-3 text-right font-medium">{formatCurrency(po.total_amount)}</td>
+                      <td className="px-4 py-3 text-xs">{po.order_date}</td>
+                      <td className="px-4 py-3 text-xs">{po.expected_delivery_date || '-'}</td>
+                      <td className="px-4 py-3 text-center">
+                        <div className="flex items-center justify-center gap-1">
+                          {po.status === 'draft' && (
+                            <button onClick={() => approveMutation.mutate(po.id)}
+                              className="px-2 py-1 bg-green-100 text-green-700 rounded text-xs hover:bg-green-200">
+                              Approve
+                            </button>
+                          )}
+                          {(po.status === 'approved' || po.status === 'partially_received') && (
+                            <button onClick={() => { loadPoForReceive(po.id); setTab('receive') }}
+                              className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-xs hover:bg-blue-200">
+                              Receive
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          {purchaseOrders && (
+            <div className="flex items-center justify-between px-4 py-3 border-t">
+              <span className="text-sm text-gray-500">Total: {purchaseOrders.total}</span>
+              <div className="flex gap-2">
+                <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}
+                  className="px-3 py-1 border rounded text-sm disabled:opacity-50">Previous</button>
+                <span className="px-3 py-1 text-sm">Page {page}</span>
+                <button onClick={() => setPage((p) => p + 1)} disabled={!purchaseOrders || page * 20 >= purchaseOrders.total}
+                  className="px-3 py-1 border rounded text-sm disabled:opacity-50">Next</button>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {tab === 'create' && (
+        <Card className="p-6">
+          <h3 className="font-semibold text-gray-900 mb-4">Create Purchase Order</h3>
+          <form onSubmit={handleCreatePO}>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Vendor *</label>
+                <select value={poForm.vendor_id} onChange={(e) => setPoForm({ ...poForm, vendor_id: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500" required>
+                  <option value="">Select vendor</option>
+                  {vendors?.items?.map((v: any) => (<option key={v.id} value={v.id}>{v.company_name}</option>))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Expected Delivery</label>
+                <input type="date" value={poForm.expected_delivery_date} onChange={(e) => setPoForm({ ...poForm, expected_delivery_date: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
+                <input type="text" value={poForm.notes} onChange={(e) => setPoForm({ ...poForm, notes: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+            </div>
+
+            <div className="mb-4">
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="font-medium text-gray-700">Order Items</h4>
+                <button type="button" onClick={addItem} className="text-sm text-blue-600 hover:text-blue-800">+ Add Item</button>
+              </div>
+              <table className="w-full text-sm border rounded-lg">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="text-left px-3 py-2 font-medium">Product</th>
+                    <th className="text-right px-3 py-2 font-medium w-24">Quantity</th>
+                    <th className="text-right px-3 py-2 font-medium w-28">Unit Price (৳)</th>
+                    <th className="text-right px-3 py-2 font-medium w-28">Total</th>
+                    <th className="w-10"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {poForm.items.map((item, i) => (
+                    <tr key={i} className="border-t">
+                      <td className="px-3 py-2">
+                        <select value={item.product_id} onChange={(e) => updateItem(i, 'product_id', e.target.value)}
+                          className="w-full px-2 py-1.5 border rounded text-sm outline-none" required={i === 0}>
+                          <option value="">Select product</option>
+                          {products?.items?.map((p: any) => (<option key={p.id} value={p.id}>{p.name}</option>))}
+                        </select>
+                      </td>
+                      <td className="px-3 py-2">
+                        <input type="number" min="0.01" step="0.01" value={item.quantity || ''} onChange={(e) => updateItem(i, 'quantity', +e.target.value)}
+                          className="w-full px-2 py-1.5 border rounded text-sm text-right outline-none" required />
+                      </td>
+                      <td className="px-3 py-2">
+                        <input type="number" min="0" step="0.01" value={item.unit_price || ''} onChange={(e) => updateItem(i, 'unit_price', +e.target.value)}
+                          className="w-full px-2 py-1.5 border rounded text-sm text-right outline-none" required />
+                      </td>
+                      <td className="px-3 py-2 text-right font-medium">{formatCurrency(item.quantity * item.unit_price)}</td>
+                      <td className="px-3 py-2">
+                        {poForm.items.length > 1 && (
+                          <button type="button" onClick={() => removeItem(i)} className="text-red-500 text-xs">✕</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-gray-50">
+                  <tr>
+                    <td colSpan={3} className="px-3 py-2 text-right font-medium">Grand Total</td>
+                    <td className="px-3 py-2 text-right font-bold">
+                      {formatCurrency(poForm.items.reduce((s, i) => s + i.quantity * i.unit_price, 0))}
+                    </td>
+                    <td></td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <button type="submit" className="px-6 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-medium">
+              Create Purchase Order
+            </button>
+          </form>
+        </Card>
+      )}
+
+      {tab === 'receive' && (
+        <Card className="p-6">
+          <h3 className="font-semibold text-gray-900 mb-4">Receive Goods</h3>
+
+          <div className="mb-4">
+            <label className="block text-sm font-medium text-gray-700 mb-1">Select Purchase Order</label>
+            <select
+              value={receiveForm.po_id}
+              onChange={(e) => loadPoForReceive(e.target.value)}
+              className="w-full max-w-md px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">Select PO to receive</option>
+              {purchaseOrders?.items
+                ?.filter((po: any) => po.status === 'approved' || po.status === 'partially_received')
+                .map((po: any) => (
+                  <option key={po.id} value={po.id}>
+                    {po.po_number} - {po.vendor_name} ({formatCurrency(po.total_amount)})
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          {receiveForm.items.length > 0 && (
+            <form onSubmit={(e) => { e.preventDefault(); receiveMutation.mutate({ id: receiveForm.po_id, data: receiveForm }) }}>
+              <table className="w-full text-sm border rounded-lg mb-4">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="text-left px-3 py-2 font-medium">Product ID</th>
+                    <th className="text-right px-3 py-2 font-medium w-24">Qty to Receive</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {receiveForm.items.map((item, i) => (
+                    <tr key={i} className="border-t">
+                      <td className="px-3 py-2">{item.product_id}</td>
+                      <td className="px-3 py-2">
+                        <input type="number" min="0.01" step="0.01" value={item.quantity || ''}
+                          onChange={(e) => {
+                            const items = [...receiveForm.items]
+                            items[i] = { ...items[i], quantity: +e.target.value }
+                            setReceiveForm({ ...receiveForm, items })
+                          }}
+                          className="w-full px-2 py-1.5 border rounded text-sm text-right outline-none" required />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
+                <input type="text" value={receiveForm.notes} onChange={(e) => setReceiveForm({ ...receiveForm, notes: e.target.value })}
+                  className="w-full max-w-md px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+
+              <button type="submit" className="px-6 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm font-medium">
+                Receive Goods & Update Stock
+              </button>
+            </form>
+          )}
+        </Card>
+      )}
+
+      {tab === 'performance' && (
+        <Card className="p-6">
+          <h3 className="font-semibold text-gray-900 mb-4 flex items-center gap-2">
+            <BarChart3 className="w-5 h-5 text-blue-600" />
+            Vendor Performance Dashboard
+          </h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-gray-50">
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Vendor</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Total Orders</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Total Spent</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-600">Quality</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-600">Delivery</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-600">Price</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-600">Overall Score</th>
+                </tr>
+              </thead>
+              <tbody>
+                {performance?.map((v: any) => (
+                  <tr key={v.vendor_id} className="border-b hover:bg-gray-50">
+                    <td className="px-4 py-3 font-medium">{v.vendor_name}</td>
+                    <td className="px-4 py-3 text-right">{v.total_orders}</td>
+                    <td className="px-4 py-3 text-right">{formatCurrency(v.total_spent)}</td>
+                    <td className="px-4 py-3 text-center">{v.quality_rating.toFixed(1)}</td>
+                    <td className="px-4 py-3 text-center">{v.delivery_rating.toFixed(1)}</td>
+                    <td className="px-4 py-3 text-center">{v.price_rating.toFixed(1)}</td>
+                    <td className="px-4 py-3 text-center">
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold ${
+                        v.overall_score >= 4 ? 'bg-green-100 text-green-800' :
+                        v.overall_score >= 3 ? 'bg-yellow-100 text-yellow-800' :
+                        'bg-red-100 text-red-800'
+                      }`}>
+                        {v.overall_score}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {tab === 'comparison' && (
+        <Card className="p-6">
+          <h3 className="font-semibold text-gray-900 mb-4 flex items-center gap-2">
+            <TrendingUp className="w-5 h-5 text-blue-600" />
+            Supplier Comparison
+          </h3>
+
+          <div className="mb-6 max-w-md">
+            <label className="block text-sm font-medium text-gray-700 mb-1">Select Product</label>
+            <select value={comparisonProduct} onChange={(e) => setComparisonProduct(e.target.value)}
+              className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="">Choose a product...</option>
+              {products?.items?.map((p: any) => (
+                <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>
+              ))}
+            </select>
+          </div>
+
+          {comparison?.suppliers?.length > 0 ? (
+            <>
+              {comparison.cheapest && comparison.highest_quality && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                  <div className="p-4 bg-green-50 rounded-lg border border-green-200">
+                    <div className="flex items-center gap-2 text-green-700 mb-1">
+                      <DollarSign className="w-4 h-4" />
+                      <span className="font-medium">Cheapest Supplier</span>
+                    </div>
+                    <p className="text-lg font-bold">{comparison.cheapest.vendor_name}</p>
+                    <p className="text-sm text-green-600">Price: {formatCurrency(comparison.cheapest.price)}</p>
+                  </div>
+                  <div className="p-4 bg-blue-50 rounded-lg border border-blue-200">
+                    <div className="flex items-center gap-2 text-blue-700 mb-1">
+                      <TrendingUp className="w-4 h-4" />
+                      <span className="font-medium">Highest Quality</span>
+                    </div>
+                    <p className="text-lg font-bold">{comparison.highest_quality.vendor_name}</p>
+                    <p className="text-sm text-blue-600">Rating: {comparison.highest_quality.quality_rating}/5</p>
+                  </div>
+                </div>
+              )}
+
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b bg-gray-50">
+                    <th className="text-left px-4 py-3 font-medium text-gray-600">Vendor</th>
+                    <th className="text-right px-4 py-3 font-medium text-gray-600">Price</th>
+                    <th className="text-center px-4 py-3 font-medium text-gray-600">Quality</th>
+                    <th className="text-center px-4 py-3 font-medium text-gray-600">Delivery</th>
+                    <th className="text-center px-4 py-3 font-medium text-gray-600">Lead Time</th>
+                    <th className="text-center px-4 py-3 font-medium text-gray-600">Score</th>
+                    <th className="text-center px-4 py-3 font-medium text-gray-600">Preferred</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparison.suppliers.map((s: any) => (
+                    <tr key={s.vendor_id} className="border-b hover:bg-gray-50">
+                      <td className="px-4 py-3 font-medium">{s.vendor_name}</td>
+                      <td className="px-4 py-3 text-right">{formatCurrency(s.price)}</td>
+                      <td className="px-4 py-3 text-center">{s.quality_rating.toFixed(1)}</td>
+                      <td className="px-4 py-3 text-center">{s.delivery_rating.toFixed(1)}</td>
+                      <td className="px-4 py-3 text-center">{s.lead_time_days || '-'}d</td>
+                      <td className="px-4 py-3 text-center">
+                        <span className={`font-bold ${s.score >= 4 ? 'text-green-600' : s.score >= 3 ? 'text-yellow-600' : 'text-red-600'}`}>
+                          {s.score}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {s.is_preferred ? <CheckCircle className="w-4 h-4 text-green-600 mx-auto" /> : '-'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          ) : comparisonProduct && comparison?.message ? (
+            <p className="text-gray-400 text-center py-8">{comparison.message}</p>
+          ) : (
+            <p className="text-gray-400 text-center py-8">Select a product to compare suppliers</p>
+          )}
+        </Card>
+      )}
+    </div>
+  )
+}

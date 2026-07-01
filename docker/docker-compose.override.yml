@@ -1,0 +1,42 @@
+version: '3.8'
+
+services:
+  backend-api:
+    develop:
+      watch:
+        - action: sync+restart
+          path: ../backend-api
+          target: /app
+          ignore:
+            - __pycache__/
+            - .venv/
+        - action: rebuild
+          path: ../backend-api/requirements.txt
+    volumes:
+      - ../backend-api:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  frontend-admin:
+    develop:
+      watch:
+        - action: sync
+          path: ../frontend-admin
+          target: /app
+          ignore:
+            - node_modules/
+            - .next/
+        - action: rebuild
+          path: ../frontend-admin/package.json
+    volumes:
+      - ../frontend-admin:/app
+      - /app/node_modules
+
+  ai-service:
+    develop:
+      watch:
+        - action: sync+restart
+          path: ../ai-service
+          target: /app
+          ignore:
+            - __pycache__/
+            - .venv/
