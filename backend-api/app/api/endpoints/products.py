@@ -1,11 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+import csv
+import io
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
 from uuid import uuid4
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_permission
 from app.models.product import Product, ProductVariant, Category, SubCategory, Brand, Unit, ProductType
 from app.models.user import User
 from app.schemas.product import (
@@ -273,3 +275,142 @@ async def delete_variant(
     await db.delete(variant)
     await db.flush()
     return {"message": "Variant deleted"}
+
+
+# --- CSV UPLOAD ENDPOINTS ---
+
+@router.post("/categories/upload", status_code=201)
+async def upload_categories_csv(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("category:import")),
+):
+    if not file.filename.endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Only CSV files are supported")
+
+    content = await file.read()
+    reader = csv.DictReader(io.StringIO(content.decode("utf-8-sig")))
+
+    created = 0
+    errors = []
+
+    for row_num, row in enumerate(reader, start=2):
+        name = row.get("name", "").strip()
+        if not name:
+            errors.append(f"Row {row_num}: name is required")
+            continue
+
+        existing = await db.execute(select(Category).where(Category.name == name))
+        if existing.scalar_one_or_none():
+            errors.append(f"Row {row_num}: Category '{name}' already exists")
+            continue
+
+        category = Category(
+            name=name,
+            slug=slugify(name),
+            description=row.get("description", "").strip() or None,
+            sort_order=int(row.get("sort_order", 0)) if row.get("sort_order", "").strip() else 0,
+        )
+        db.add(category)
+        created += 1
+
+    await db.flush()
+    return {"message": f"{created} categories created", "errors": errors, "total_created": created, "total_errors": len(errors)}
+
+
+@router.post("/upload", status_code=201)
+async def upload_products_csv(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:import")),
+):
+    if not file.filename.endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Only CSV files are supported")
+
+    content = await file.read()
+    reader = csv.DictReader(io.StringIO(content.decode("utf-8-sig")))
+
+    created = 0
+    errors = []
+
+    for row_num, row in enumerate(reader, start=2):
+        name = row.get("name", "").strip()
+        sku = row.get("sku", "").strip()
+        if not name or not sku:
+            errors.append(f"Row {row_num}: name and sku are required")
+            continue
+
+        existing = await db.execute(select(Product).where(
+            (Product.sku == sku) | (Product.barcode == row.get("barcode", "").strip())
+        ))
+        if existing.scalar_one_or_none():
+            errors.append(f"Row {row_num}: Product with SKU '{sku}' or barcode already exists")
+            continue
+
+        category_id = None
+        category_name = row.get("category_name", "").strip()
+        if category_name:
+            result = await db.execute(select(Category).where(Category.name == category_name))
+            cat = result.scalar_one_or_none()
+            if cat:
+                category_id = cat.id
+            else:
+                cat = Category(name=category_name, slug=slugify(category_name))
+                db.add(cat)
+                await db.flush()
+                category_id = cat.id
+
+        brand_id = None
+        brand_name = row.get("brand_name", "").strip()
+        if brand_name:
+            result = await db.execute(select(Brand).where(Brand.name == brand_name))
+            brand = result.scalar_one_or_none()
+            if brand:
+                brand_id = brand.id
+            else:
+                brand = Brand(name=brand_name)
+                db.add(brand)
+                await db.flush()
+                brand_id = brand.id
+
+        unit_id = None
+        unit_name = row.get("unit_name", "").strip()
+        if unit_name:
+            result = await db.execute(select(Unit).where(Unit.name == unit_name))
+            unit = result.scalar_one_or_none()
+            if not unit:
+                unit = Unit(name=unit_name, short_name=row.get("unit_short", unit_name))
+                db.add(unit)
+                await db.flush()
+            unit_id = unit.id
+
+        try:
+            product = Product(
+                sku=sku,
+                name=name,
+                slug=slugify(name),
+                barcode=row.get("barcode", "").strip() or None,
+                description=row.get("description", "").strip() or None,
+                product_type=row.get("product_type", "grocery").strip(),
+                category_id=category_id,
+                brand_id=brand_id,
+                unit_id=unit_id,
+                purchase_price=float(row.get("purchase_price", 0) or 0),
+                selling_price=float(row.get("selling_price", 0) or 0),
+                wholesale_price=float(row.get("wholesale_price", 0) or 0),
+                member_price=float(row.get("member_price", 0) or 0),
+                discount_percent=float(row.get("discount_percent", 0) or 0),
+                tax_percent=float(row.get("tax_percent", 0) or 0),
+                min_stock_level=int(row.get("min_stock_level", 0) or 0),
+                max_stock_level=int(row.get("max_stock_level", 0) or 0),
+                has_expiry=row.get("has_expiry", "false").strip().lower() == "true",
+                weight=float(row.get("weight", 0)) if row.get("weight", "").strip() else None,
+                weight_unit=row.get("weight_unit", "").strip() or None,
+            )
+            db.add(product)
+            created += 1
+        except (ValueError, TypeError) as e:
+            errors.append(f"Row {row_num}: {str(e)}")
+
+    await db.flush()
+    return {"message": f"{created} products created", "errors": errors, "total_created": created, "total_errors": len(errors)}

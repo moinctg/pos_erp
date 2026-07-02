@@ -6,7 +6,8 @@ import { membersAPI } from '@/lib/api'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { Card } from '@/components/ui/Card'
 import { toast } from 'sonner'
-import { Search, Plus, CheckCircle, XCircle, UserCheck } from 'lucide-react'
+import { Search, Plus, CheckCircle, XCircle, UserCheck, FileText, Eye } from 'lucide-react'
+import Link from 'next/link'
 
 export default function MembersPage() {
   const queryClient = useQueryClient()
@@ -51,12 +52,18 @@ export default function MembersPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-gray-900">Members</h1>
-        <button
-          onClick={() => setShowForm(!showForm)}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition text-sm"
-        >
-          <Plus className="w-4 h-4" /> Add Member
-        </button>
+        <div className="flex items-center gap-2">
+          <Link href="/members/apply"
+            className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition text-sm">
+            <FileText className="w-4 h-4" /> New Application
+          </Link>
+          <button
+            onClick={() => setShowForm(!showForm)}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition text-sm"
+          >
+            <Plus className="w-4 h-4" /> Add Member
+          </button>
+        </div>
       </div>
 
       {showForm && (
@@ -166,14 +173,20 @@ export default function MembersPage() {
                     <td className="px-4 py-3 text-right">{member.loyalty_points}</td>
                     <td className="px-4 py-3 text-xs">{formatDate(member.join_date)}</td>
                     <td className="px-4 py-3 text-center">
-                      {member.status === 'pending' && (
-                        <button
-                          onClick={() => approveMutation.mutate(member.id)}
-                          className="inline-flex items-center gap-1 px-2 py-1 bg-green-100 text-green-700 rounded text-xs hover:bg-green-200"
-                        >
-                          <CheckCircle className="w-3 h-3" /> Approve
-                        </button>
-                      )}
+                      <div className="flex items-center justify-center gap-1">
+                        <Link href={`/members/${member.id}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 bg-blue-100 text-blue-700 rounded text-xs hover:bg-blue-200">
+                          <Eye className="w-3 h-3" /> View
+                        </Link>
+                        {member.status === 'pending' && (
+                          <button
+                            onClick={() => approveMutation.mutate(member.id)}
+                            className="inline-flex items-center gap-1 px-2 py-1 bg-green-100 text-green-700 rounded text-xs hover:bg-green-200"
+                          >
+                            <CheckCircle className="w-3 h-3" /> Approve
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))

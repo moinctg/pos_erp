@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.api.endpoints.orders import get_current_member
 from app.models.ecommerce import Wishlist, ProductReview
 from app.models.product import Product
 from app.models.member import Member
@@ -259,6 +260,161 @@ async def get_product_reviews(
             }
             for r in rows
         ],
+    }
+
+
+@router.get("/my/wishlist")
+async def my_wishlist(
+    db: AsyncSession = Depends(get_db),
+    current_member: Member = Depends(get_current_member),
+):
+    result = await db.execute(
+        text("""
+            SELECT w.id, w.product_id, p.name, p.selling_price, p.member_price,
+                   p.image_url, w.created_at
+            FROM wishlists w
+            JOIN products p ON w.product_id = p.id
+            WHERE w.member_id = :mid
+            ORDER BY w.created_at DESC
+        """),
+        {"mid": current_member.id},
+    )
+    rows = result.fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "product_id": str(r[1]),
+            "product_name": r[2],
+            "price": float(r[3]),
+            "member_price": float(r[4]) if r[4] else None,
+            "image_url": r[5],
+            "added_at": str(r[6]),
+        }
+        for r in rows
+    ]
+
+
+@router.post("/my/wishlist/{product_id}", status_code=201)
+async def my_add_to_wishlist(
+    product_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_member: Member = Depends(get_current_member),
+):
+    product = await db.execute(select(Product).where(Product.id == product_id))
+    if not product.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    existing = await db.execute(
+        select(Wishlist).where(
+            Wishlist.member_id == current_member.id,
+            Wishlist.product_id == product_id,
+        )
+    )
+    if existing.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="Already in wishlist")
+
+    wish = Wishlist(member_id=current_member.id, product_id=product_id)
+    db.add(wish)
+    await db.flush()
+    return {"message": "Added to wishlist"}
+
+
+@router.delete("/my/wishlist/{product_id}")
+async def my_remove_from_wishlist(
+    product_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_member: Member = Depends(get_current_member),
+):
+    result = await db.execute(
+        select(Wishlist).where(
+            Wishlist.member_id == current_member.id,
+            Wishlist.product_id == product_id,
+        )
+    )
+    wish = result.scalar_one_or_none()
+    if not wish:
+        raise HTTPException(status_code=404, detail="Wishlist item not found")
+    await db.delete(wish)
+    await db.flush()
+    return {"message": "Removed from wishlist"}
+
+
+@router.get("/my/reviews")
+async def my_reviews(
+    db: AsyncSession = Depends(get_db),
+    current_member: Member = Depends(get_current_member),
+):
+    result = await db.execute(
+        text("""
+            SELECT pr.id, pr.rating, pr.title, pr.comment, pr.created_at,
+                   p.name, p.image_url, pr.product_id, pr.is_approved
+            FROM product_reviews pr
+            JOIN products p ON pr.product_id = p.id
+            WHERE pr.member_id = :mid
+            ORDER BY pr.created_at DESC
+        """),
+        {"mid": current_member.id},
+    )
+    rows = result.fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "rating": r[1],
+            "title": r[2],
+            "comment": r[3],
+            "created_at": str(r[4]),
+            "product_name": r[5],
+            "product_image": r[6],
+            "product_id": str(r[7]),
+            "is_approved": r[8],
+        }
+        for r in rows
+    ]
+
+
+@router.post("/my/reviews/{product_id}", status_code=201)
+async def my_create_review(
+    product_id: str,
+    rating: int = Query(..., ge=1, le=5),
+    title: str = Query(None),
+    comment: str = Query(None),
+    order_id: str = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_member: Member = Depends(get_current_member),
+):
+    product = await db.execute(select(Product).where(Product.id == product_id))
+    if not product.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    existing = await db.execute(
+        select(ProductReview).where(
+            ProductReview.member_id == current_member.id,
+            ProductReview.product_id == product_id,
+        )
+    )
+    if existing.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="Already reviewed")
+
+    review = ProductReview(
+        product_id=product_id,
+        member_id=current_member.id,
+        order_id=order_id,
+        rating=rating,
+        title=title,
+        comment=comment,
+        is_approved=False,
+    )
+    db.add(review)
+    await db.flush()
+    await db.refresh(review)
+    return {
+        "id": str(review.id),
+        "rating": review.rating,
+        "title": review.title,
+        "comment": review.comment,
+        "is_approved": review.is_approved,
+        "product_id": str(review.product_id),
+        "created_at": str(review.created_at),
     }
 
 

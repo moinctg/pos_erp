@@ -29,6 +29,32 @@ export default function POSPage() {
   const [memberInfo, setMemberInfo] = useState<any>(null)
   const [paymentMethod, setPaymentMethod] = useState('cash')
   const [searchTerm, setSearchTerm] = useState('')
+  const [scannerActive, setScannerActive] = useState(true)
+  const [lastScan, setLastScan] = useState('')
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const barcodeParam = params.get('barcode')
+    if (barcodeParam) {
+      setBarcode(barcodeParam)
+      setTimeout(() => {
+        handleBarcodeLookup(barcodeParam)
+      }, 500)
+    }
+  }, [])
+
+  const handleBarcodeLookup = async (code: string) => {
+    if (!code.trim()) return
+    try {
+      const res = await productsAPI.getByBarcode(code.trim())
+      addToCart(res.data)
+      setLastScan(code)
+      setBarcode('')
+      toast.success(`Scanned: ${res.data.name}`)
+    } catch {
+      toast.error(`Product not found for barcode: ${code}`)
+    }
+  }
 
   const { data: searchResults } = useQuery({
     queryKey: ['pos-search', searchTerm],
@@ -71,13 +97,7 @@ export default function POSPage() {
 
   const handleBarcodeSearch = async () => {
     if (!barcode.trim()) return
-    try {
-      const res = await productsAPI.getByBarcode(barcode.trim())
-      addToCart(res.data)
-      setBarcode('')
-    } catch {
-      toast.error('Product not found')
-    }
+    await handleBarcodeLookup(barcode.trim())
   }
 
   const updateQuantity = (productId: string, delta: number) => {
@@ -167,6 +187,17 @@ export default function POSPage() {
               className="w-full pl-10 pr-4 py-3 border-2 rounded-lg text-lg focus:ring-2 focus:ring-blue-500 outline-none"
               autoFocus
             />
+            {scannerActive && (
+              <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-2">
+                <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
+                <span className="text-xs text-green-600 font-medium">Scanner Ready</span>
+              </div>
+            )}
+            {lastScan && (
+              <div className="absolute -bottom-6 left-0 text-xs text-green-600">
+                Last scan: {lastScan}
+              </div>
+            )}
           </div>
           <div className="relative">
             <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -180,6 +211,7 @@ export default function POSPage() {
             />
           </div>
         </div>
+        {lastScan && <div className="h-6" />}
 
         {memberInfo && (
           <div className="bg-green-50 border border-green-200 rounded-lg p-3 flex items-center justify-between">

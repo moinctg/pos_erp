@@ -24,3 +24,12 @@ export function clearMemberSession() {
   localStorage.removeItem('member_token')
   localStorage.removeItem('member_data')
 }
+
+export function getMemberData(): any {
+  if (typeof window === 'undefined') return null
+  try { return JSON.parse(localStorage.getItem('member_data') || '{}') } catch { return null }
+}
+
+export function getCartTotal(items: any[]): number {
+  return items.reduce((sum, item) => sum + (item.product.member_price || item.product.selling_price) * item.quantity, 0)
+}

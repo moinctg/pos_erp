@@ -68,7 +68,7 @@ class Order(Base):
     change_amount = Column(Float, default=0.0)
 
     pos_session_id = Column(UUID(as_uuid=True), ForeignKey("pos_sessions.id"), nullable=True)
-    created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     delivery_boy_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
 
     notes = Column(Text, nullable=True)

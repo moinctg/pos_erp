@@ -43,22 +43,28 @@ export const storeAPI = {
     obligation: (memberId: string, year?: number, month?: number) =>
       api.get(`/members/monthly-obligation/check/${memberId}`, { params: { year, month } }),
   },
-  ecommerce: {
-    wishlist: {
-      list: () => api.get('/ecommerce/wishlist'),
-      add: (productId: string, memberId: string) =>
-        api.post(`/ecommerce/wishlist/${productId}`, null, { params: { member_id: memberId } }),
-      remove: (productId: string, memberId: string) =>
-        api.delete(`/ecommerce/wishlist/${productId}`, { params: { member_id: memberId } }),
-    },
-    reviews: {
-      create: (productId: string, memberId: string, rating: number, title?: string, comment?: string) =>
-        api.post(`/ecommerce/reviews/${productId}`, null, {
-          params: { member_id: memberId, rating, title, comment },
-        }),
-    },
-    recommendations: (memberId: string) =>
-      api.get(`/ecommerce/member/${memberId}/recommendations`),
+  wishlist: {
+    list: () => api.get('/ecommerce/my/wishlist'),
+    add: (productId: string) => api.post(`/ecommerce/my/wishlist/${productId}`),
+    remove: (productId: string) => api.delete(`/ecommerce/my/wishlist/${productId}`),
+    check: (productId: string) => api.get('/ecommerce/my/wishlist').then(r =>
+      r.data?.some((w: any) => w.product_id === productId) ?? false
+    ),
+  },
+  reviews: {
+    list: () => api.get('/ecommerce/my/reviews'),
+    create: (productId: string, rating: number, title?: string, comment?: string) =>
+      api.post(`/ecommerce/my/reviews/${productId}`, null, { params: { rating, title, comment } }),
+    productReviews: (productId: string) => api.get(`/ecommerce/reviews/${productId}`),
+  },
+  recommendations: (memberId: string) =>
+    api.get(`/ecommerce/member/${memberId}/recommendations`),
+  addresses: {
+    list: () => api.get('/addresses/'),
+    get: (id: string) => api.get(`/addresses/${id}`),
+    create: (data: any) => api.post('/addresses/', data),
+    update: (id: string, data: any) => api.put(`/addresses/${id}`, data),
+    delete: (id: string) => api.delete(`/addresses/${id}`),
   },
   monthlyObligation: {
     report: (year?: number, month?: number) =>

@@ -30,7 +30,7 @@ class Account(Base):
     balance = Column(Float, default=0.0)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
-    children = relationship("Account", backref="parent", remote_side=[id], cascade="all, delete-orphan")
+    children = relationship("Account", backref="parent", remote_side=[id], cascade="all")
 
 
 class JournalEntry(Base):

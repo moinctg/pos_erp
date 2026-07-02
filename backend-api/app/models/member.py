@@ -54,6 +54,7 @@ class Member(Base):
     contributions = relationship("MemberContribution", back_populates="member", cascade="all, delete-orphan")
     member_card = relationship("MemberCard", back_populates="member", uselist=False, cascade="all, delete-orphan")
     orders = relationship("Order", back_populates="member")
+    shipping_addresses = relationship("ShippingAddress", back_populates="member", cascade="all, delete-orphan")
 
 
 class MemberFamily(Base):

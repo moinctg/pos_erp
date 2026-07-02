@@ -21,7 +21,9 @@ from app.models.currency import FXRate, CurrencyCode
 from app.models.edi import EDIDocument, EDIDocumentType, EDIDocumentStatus
 from app.models.monthly_obligation import MonthlyObligation, ObligationStatus
 from app.models.ecommerce import Wishlist, ProductReview
+from app.models.shipping_address import ShippingAddress
 from app.models.coupon import Coupon, DiscountType
+from app.models.settings import SystemSetting, POSPrinterConfig
 
 __all__ = [
     "User", "Member", "MemberFamily", "MemberContribution", "MemberCard",
@@ -45,5 +47,7 @@ __all__ = [
     "EDIDocument", "EDIDocumentType", "EDIDocumentStatus",
     "MonthlyObligation", "ObligationStatus",
     "Wishlist", "ProductReview",
+    "ShippingAddress",
     "Coupon", "DiscountType",
+    "SystemSetting", "POSPrinterConfig",
 ]

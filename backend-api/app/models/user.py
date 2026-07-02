@@ -35,4 +35,4 @@ class User(Base):
     last_login = Column(DateTime(timezone=True), nullable=True)
 
     pos_sessions = relationship("POSSession", back_populates="cashier")
-    orders = relationship("Order", back_populates="created_by_user")
+    orders = relationship("Order", back_populates="created_by_user", foreign_keys="Order.created_by")

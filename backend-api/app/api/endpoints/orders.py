@@ -74,7 +74,7 @@ async def create_storefront_order(
         delivery_charge=0.0,
         payment_method=PaymentMethod.MEMBER_CREDIT,
         payment_status=PaymentStatus.PENDING,
-        created_by=current_member.id,
+        created_by=None,
         notes=data.notes,
     )
 

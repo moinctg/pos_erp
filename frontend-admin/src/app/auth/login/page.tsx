@@ -2,8 +2,10 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Image from 'next/image'
 import { authAPI } from '@/lib/api'
 import { toast } from 'sonner'
+import { jwtDecode } from 'jwt-decode'
 
 export default function LoginPage() {
   const router = useRouter()
@@ -12,6 +14,18 @@ export default function LoginPage() {
   const [totpCode, setTotpCode] = useState('')
   const [mfaRequired, setMfaRequired] = useState(false)
   const [loading, setLoading] = useState(false)
+
+  const storeAuth = (accessToken: string, refreshToken: string) => {
+    localStorage.setItem('access_token', accessToken)
+    localStorage.setItem('refresh_token', refreshToken)
+    try {
+      const decoded: any = jwtDecode(accessToken)
+      localStorage.setItem('user_role', decoded.role || '')
+      localStorage.setItem('user_id', decoded.sub || '')
+    } catch {
+      // ignore decode errors
+    }
+  }
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -23,8 +37,7 @@ export default function LoginPage() {
         setLoading(false)
         return
       }
-      localStorage.setItem('access_token', res.data.access_token)
-      localStorage.setItem('refresh_token', res.data.refresh_token)
+      storeAuth(res.data.access_token, res.data.refresh_token)
       toast.success('Login successful')
       router.push('/dashboard')
     } catch (err: any) {
@@ -39,8 +52,7 @@ export default function LoginPage() {
     setLoading(true)
     try {
       const res = await authAPI.loginMFA(username, password, totpCode)
-      localStorage.setItem('access_token', res.data.access_token)
-      localStorage.setItem('refresh_token', res.data.refresh_token)
+      storeAuth(res.data.access_token, res.data.refresh_token)
       toast.success('Login successful')
       router.push('/dashboard')
     } catch (err: any) {
@@ -55,6 +67,10 @@ export default function LoginPage() {
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-600 to-indigo-900">
         <div className="bg-white p-8 rounded-xl shadow-2xl w-full max-w-md">
           <div className="text-center mb-8">
+            <div className="w-16 h-16 mx-auto mb-3 relative">
+              <Image src="/logo.png" alt="Logo" width={64} height={64} className="object-contain rounded-xl"
+                onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }} />
+            </div>
             <h1 className="text-2xl font-bold text-gray-900">Two-Factor Authentication</h1>
             <p className="text-gray-500 mt-2">Enter the code from your authenticator app</p>
           </div>
@@ -89,6 +105,10 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-600 to-indigo-900">
       <div className="bg-white p-8 rounded-xl shadow-2xl w-full max-w-md">
         <div className="text-center mb-8">
+          <div className="w-20 h-20 mx-auto mb-4 relative">
+            <Image src="/logo.png" alt="Logo" width={80} height={80} className="object-contain rounded-xl"
+              onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }} />
+          </div>
           <h1 className="text-3xl font-bold text-gray-900">POS ERP</h1>
           <p className="text-gray-500 mt-2">Cooperative Management System</p>
         </div>

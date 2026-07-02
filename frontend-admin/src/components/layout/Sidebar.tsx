@@ -1,44 +1,78 @@
 'use client'
 
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import { usePathname, useRouter } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import {
   LayoutDashboard, Users, ShoppingBag, Package, Truck,
   ClipboardList, BarChart3, Settings, LogOut, CreditCard,
   Store, FileText, ShoppingCart, Navigation, MessageCircle,
+  Tags, Shield, Wrench,
 } from 'lucide-react'
 
-const menuItems = [
+interface MenuItem {
+  href: string
+  label: string
+  icon: any
+  roles?: string[]
+}
+
+const allMenuItems: MenuItem[] = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/members', label: 'Members', icon: Users },
-  { href: '/pos', label: 'POS', icon: CreditCard },
-  { href: '/products', label: 'Products', icon: Package },
-  { href: '/inventory', label: 'Inventory', icon: Store },
-  { href: '/vendors', label: 'Vendors', icon: Truck },
-  { href: '/purchases', label: 'Purchases', icon: ShoppingCart },
-  { href: '/orders', label: 'Orders', icon: ClipboardList },
-  { href: '/delivery', label: 'Delivery', icon: Navigation },
-  { href: '/accounting', label: 'Accounting', icon: BarChart3 },
-  { href: '/reports', label: 'Reports', icon: FileText },
-  { href: '/crm', label: 'CRM', icon: MessageCircle },
+  { href: '/pos', label: 'POS', icon: CreditCard, roles: ['admin', 'manager', 'cashier'] },
+  { href: '/products', label: 'Products', icon: Package, roles: ['admin', 'manager', 'inventory'] },
+  { href: '/categories', label: 'Categories', icon: Tags, roles: ['admin', 'manager', 'inventory'] },
+  { href: '/inventory', label: 'Inventory', icon: Store, roles: ['admin', 'manager', 'inventory'] },
+  { href: '/vendors', label: 'Vendors', icon: Truck, roles: ['admin', 'manager', 'inventory'] },
+  { href: '/purchases', label: 'Purchases', icon: ShoppingCart, roles: ['admin', 'manager', 'inventory'] },
+  { href: '/orders', label: 'Orders', icon: ClipboardList, roles: ['admin', 'manager', 'cashier', 'delivery'] },
+  { href: '/delivery', label: 'Delivery', icon: Navigation, roles: ['admin', 'manager', 'delivery'] },
+  { href: '/members', label: 'Members', icon: Users, roles: ['admin', 'manager'] },
+  { href: '/members/apply', label: 'New Application', icon: FileText, roles: ['admin', 'manager'] },
+  { href: '/accounting', label: 'Accounting', icon: BarChart3, roles: ['admin', 'manager', 'accountant'] },
+  { href: '/reports', label: 'Reports', icon: FileText, roles: ['admin', 'manager', 'accountant'] },
+  { href: '/users', label: 'Users', icon: Shield, roles: ['admin', 'manager'] },
+  { href: '/crm', label: 'CRM', icon: MessageCircle, roles: ['admin', 'manager'] },
+  { href: '/settings', label: 'Settings', icon: Settings, roles: ['admin', 'manager'] },
 ]
 
 export default function Sidebar() {
   const pathname = usePathname()
   const router = useRouter()
+  const [userRole, setUserRole] = useState<string | null>(null)
+
+  useEffect(() => {
+    setUserRole(localStorage.getItem('user_role'))
+  }, [])
+
+  const menuItems = allMenuItems.filter((item) => {
+    if (!item.roles) return true
+    if (!userRole) return false
+    if (userRole === 'admin') return true
+    return item.roles.includes(userRole)
+  })
 
   const handleLogout = () => {
     localStorage.removeItem('access_token')
     localStorage.removeItem('refresh_token')
+    localStorage.removeItem('user_role')
+    localStorage.removeItem('user_id')
     router.push('/auth/login')
   }
 
   return (
     <aside className="w-64 bg-gray-900 text-white min-h-screen flex flex-col">
-      <div className="p-6 border-b border-gray-700">
-        <h2 className="text-xl font-bold">POS ERP</h2>
-        <p className="text-sm text-gray-400">Management System</p>
+      <div className="p-6 border-b border-gray-700 flex items-center gap-3">
+        <div className="w-10 h-10 relative shrink-0">
+          <Image src="/logo.png" alt="Logo" width={40} height={40} className="rounded-lg object-contain"
+            onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }} />
+        </div>
+        <div>
+          <h2 className="text-lg font-bold leading-tight">POS ERP</h2>
+          <p className="text-xs text-gray-400">Management System</p>
+        </div>
       </div>
 
       <nav className="flex-1 p-4 space-y-1">

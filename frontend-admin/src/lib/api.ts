@@ -69,9 +69,23 @@ export const productsAPI = {
   getByBarcode: (barcode: string) => api.get(`/products/barcode/${barcode}`),
   create: (data: any) => api.post('/products/', data),
   update: (id: string, data: any) => api.put(`/products/${id}`, data),
+  uploadCSV: (file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return api.post('/products/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
   categories: {
     list: () => api.get('/products/categories'),
     create: (data: any) => api.post('/products/categories', data),
+    uploadCSV: (file: File) => {
+      const formData = new FormData()
+      formData.append('file', file)
+      return api.post('/products/categories/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+    },
   },
   brands: {
     list: () => api.get('/products/brands'),
@@ -191,4 +205,51 @@ export const accountingAPI = {
   cashBook: (params?: any) => api.get('/accounting/cash-book', { params }),
   salesLedger: (params?: any) => api.get('/accounting/sales-ledger', { params }),
   purchaseLedger: (params?: any) => api.get('/accounting/purchase-ledger', { params }),
+}
+
+export const usersAPI = {
+  list: (params?: any) => api.get('/users/', { params }),
+  get: (id: string) => api.get(`/users/${id}`),
+  create: (data: any) => api.post('/users/', data),
+  update: (id: string, data: any) => api.put(`/users/${id}`, data),
+  delete: (id: string) => api.delete(`/users/${id}`),
+  roles: () => api.get('/users/roles/list'),
+}
+
+export const paymentsAPI = {
+  initiate: (orderId: string, gateway: string) =>
+    api.post('/payments/initiate', { order_id: orderId, gateway }),
+  gateways: () => api.get('/payments/gateways'),
+  transactions: (params?: any) => api.get('/payments/transactions', { params }),
+}
+
+export const reportsAPI = {
+  salesSummary: (params?: any) => api.get('/reports/sales/summary', { params }),
+  salesByPayment: (params?: any) => api.get('/reports/sales/by-payment', { params }),
+  topSellingProducts: (params?: any) => api.get('/reports/products/top-selling', { params }),
+  productsByCategory: () => api.get('/reports/products/by-category'),
+  memberSummary: () => api.get('/reports/members/summary'),
+  topMembers: (params?: any) => api.get('/reports/members/top', { params }),
+  inventorySummary: () => api.get('/reports/inventory/summary'),
+}
+
+export const companiesAPI = {
+  list: () => api.get('/companies/'),
+  getDefault: () => api.get('/companies/default'),
+  create: (data: any) => api.post('/companies/', data),
+  update: (id: string, data: any) => api.put(`/companies/${id}`, data),
+  seed: () => api.post('/companies/seed'),
+}
+
+export const settingsAPI = {
+  list: (group?: string) => api.get('/settings/', { params: group ? { group } : {} }),
+  groups: () => api.get('/settings/groups'),
+  create: (data: any) => api.post('/settings/', data),
+  update: (key: string, data: any) => api.put(`/settings/${key}`, data),
+  printers: {
+    list: () => api.get('/settings/printers'),
+    create: (data: any) => api.post('/settings/printers', data),
+    update: (id: string, data: any) => api.put(`/settings/printers/${id}`, data),
+    delete: (id: string) => api.delete(`/settings/printers/${id}`),
+  },
 }

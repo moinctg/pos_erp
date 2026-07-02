@@ -50,6 +50,34 @@ class Settings(BaseSettings):
 
     MFA_ISSUER_NAME: str = "POS ERP"
 
+    # SSL COMMERZ
+    SSLCOMMERZ_STORE_ID: Optional[str] = None
+    SSLCOMMERZ_STORE_PASSWORD: Optional[str] = None
+    SSLCOMMERZ_LIVE: bool = False
+    SSLCOMMERZ_SUCCESS_URL: str = "http://localhost:3001/payment/success"
+    SSLCOMMERZ_FAIL_URL: str = "http://localhost:3001/payment/fail"
+    SSLCOMMERZ_CANCEL_URL: str = "http://localhost:3001/payment/cancel"
+    SSLCOMMERZ_IPN_URL: str = "https://your-domain.com/api/v1/payments/ipn"
+
+    # BKASH
+    BKASH_USERNAME: Optional[str] = None
+    BKASH_PASSWORD: Optional[str] = None
+    BKASH_APP_KEY: Optional[str] = None
+    BKASH_APP_SECRET: Optional[str] = None
+    BKASH_LIVE: bool = False
+    BKASH_CALLBACK_URL: str = "http://localhost:3001/payment/bkash-callback"
+
+    # NAGAD
+    NAGAD_MERCHANT_ID: Optional[str] = None
+    NAGAD_LIVE: bool = False
+
+    # ROCKET
+    ROCKET_LIVE: bool = False
+
+    # Payment URLs
+    PAYMENT_BASE_URL: str = "http://localhost:3001"
+    API_BASE_URL: str = "http://localhost:8000"
+
     # SSO / OAuth2
     OAUTH_GOOGLE_CLIENT_ID: Optional[str] = None
     OAUTH_GOOGLE_CLIENT_SECRET: Optional[str] = None

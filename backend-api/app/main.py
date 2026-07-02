@@ -18,7 +18,7 @@ from app.core.exceptions import (
     unhandled_exception_handler,
 )
 from app.core.middleware import SecurityHeadersMiddleware, RequestLoggingMiddleware
-from app.api.endpoints import auth, members, products, pos, vendors, dashboard, accounting, inventory, purchases, delivery, crm, orders, subscriptions, tracking, companies, budgets, insights, marketing, sso, currency, edi, soc2, monthly_obligation, ecommerce, coupons
+from app.api.endpoints import auth, members, products, pos, vendors, dashboard, accounting, inventory, purchases, delivery, crm, orders, subscriptions, tracking, companies, budgets, insights, marketing, sso, currency, edi, soc2, monthly_obligation, ecommerce, coupons, payments, users, reports, addresses, settings
 
 
 setup_logging(settings.LOG_LEVEL)
@@ -97,6 +97,11 @@ app.include_router(soc2.router, prefix=settings.API_V1_STR)
 app.include_router(monthly_obligation.router, prefix=settings.API_V1_STR)
 app.include_router(ecommerce.router, prefix=settings.API_V1_STR)
 app.include_router(coupons.router, prefix=settings.API_V1_STR)
+app.include_router(payments.router, prefix=settings.API_V1_STR)
+app.include_router(users.router, prefix=settings.API_V1_STR)
+app.include_router(reports.router, prefix=settings.API_V1_STR)
+app.include_router(addresses.router, prefix=settings.API_V1_STR)
+app.include_router(settings.router, prefix=settings.API_V1_STR)
 
 
 try:

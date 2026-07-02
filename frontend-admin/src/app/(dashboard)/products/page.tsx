@@ -1,18 +1,21 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { productsAPI } from '@/lib/api'
 import { formatCurrency } from '@/lib/utils'
 import { Card } from '@/components/ui/Card'
 import { toast } from 'sonner'
-import { Search, Plus, Package } from 'lucide-react'
+import { Search, Plus, Upload, FileDown, X } from 'lucide-react'
 
 export default function ProductsPage() {
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [showForm, setShowForm] = useState(false)
+  const [showUpload, setShowUpload] = useState(false)
+  const [uploadType, setUploadType] = useState<'product' | 'category'>('product')
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const [formData, setFormData] = useState({
     name: '', sku: '', barcode: '', selling_price: 0, purchase_price: 0,
     member_price: 0, discount_percent: 0, product_type: 'grocery',
@@ -34,22 +37,119 @@ export default function ProductsPage() {
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to create product'),
   })
 
+  const uploadMutation = useMutation({
+    mutationFn: ({ type, file }: { type: 'product' | 'category'; file: File }) =>
+      type === 'category' ? productsAPI.categories.uploadCSV(file) : productsAPI.uploadCSV(file),
+    onSuccess: (res: any) => {
+      queryClient.invalidateQueries({ queryKey: ['products'] })
+      setShowUpload(false)
+      const data = res.data
+      toast.success(data.message || 'Upload successful')
+      if (data.errors?.length > 0) {
+        toast.warning(`${data.total_errors} errors found`)
+      }
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Upload failed'),
+  })
+
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault()
     createMutation.mutate(formData)
+  }
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (file) {
+      uploadMutation.mutate({ type: uploadType, file })
+    }
+    if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-gray-900">Products</h1>
-        <button
-          onClick={() => setShowForm(!showForm)}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition text-sm"
-        >
-          <Plus className="w-4 h-4" /> Add Product
-        </button>
+        <div className="flex gap-2">
+          <button
+            onClick={() => { setShowUpload(!showUpload); setShowForm(false) }}
+            className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition text-sm"
+          >
+            <Upload className="w-4 h-4" /> Import CSV
+          </button>
+          <button
+            onClick={() => { setShowForm(!showForm); setShowUpload(false) }}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition text-sm"
+          >
+            <Plus className="w-4 h-4" /> Add Product
+          </button>
+        </div>
       </div>
+
+      {showUpload && (
+        <Card className="p-6 border-green-200">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="font-semibold text-gray-900">CSV Import</h3>
+            <button onClick={() => setShowUpload(false)} className="text-gray-400 hover:text-gray-600">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="flex gap-4 mb-4">
+            <button
+              onClick={() => setUploadType('product')}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition ${
+                uploadType === 'product' ? 'bg-blue-100 text-blue-800 border border-blue-300' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}
+            >
+              Import Products
+            </button>
+            <button
+              onClick={() => setUploadType('category')}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition ${
+                uploadType === 'category' ? 'bg-blue-100 text-blue-800 border border-blue-300' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}
+            >
+              Import Categories
+            </button>
+          </div>
+          <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-blue-400 transition">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv"
+              onChange={handleFileUpload}
+              className="hidden"
+              id="csv-file-input"
+            />
+            <label htmlFor="csv-file-input" className="cursor-pointer">
+              <Upload className="w-10 h-10 text-gray-400 mx-auto mb-2" />
+              <p className="text-sm font-medium text-gray-700">
+                {uploadType === 'category' ? 'Upload Categories CSV' : 'Upload Products CSV'}
+              </p>
+              <p className="text-xs text-gray-500 mt-1">Click to select a CSV file</p>
+            </label>
+          </div>
+          {uploadMutation.isPending && (
+            <div className="mt-3 text-sm text-blue-600 font-medium">Uploading...</div>
+          )}
+          <div className="mt-3 text-xs text-gray-500">
+            <details>
+              <summary className="cursor-pointer font-medium text-gray-700">CSV Format</summary>
+              {uploadType === 'category' ? (
+                <pre className="mt-2 bg-gray-50 p-3 rounded text-xs overflow-x-auto">
+name,description,sort_order{'\n'}
+Vegetables,Fresh vegetables,1{'\n'}
+Fruits,Fresh fruits,2
+                </pre>
+              ) : (
+                <pre className="mt-2 bg-gray-50 p-3 rounded text-xs overflow-x-auto">
+sku,name,barcode,category_name,brand_name,unit_name,purchase_price,selling_price,member_price,wholesale_price,discount_percent,tax_percent,product_type,min_stock_level,max_stock_level,description,has_expiry,weight,weight_unit{'\n'}
+PRD001,Apple,8901234567890,Fruits,Brand A,Kg,50.00,80.00,75.00,78.00,0,5,grocery,10,100,Fresh apples,false,1,kg
+                </pre>
+              )}
+            </details>
+          </div>
+        </Card>
+      )}
 
       {showForm && (
         <Card className="p-6">
