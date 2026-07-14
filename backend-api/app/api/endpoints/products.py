@@ -32,7 +32,7 @@ def slugify(text: str) -> str:
 @router.get("/categories", response_model=CategoryListResponse)
 async def list_categories(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("category:read")),
 ):
     result = await db.execute(select(Category).order_by(Category.sort_order))
     categories = result.scalars().all()
@@ -43,7 +43,7 @@ async def list_categories(
 async def create_category(
     data: CategoryCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("category:write")),
 ):
     category = Category(**data.model_dump(), slug=slugify(data.name))
     db.add(category)
@@ -55,7 +55,7 @@ async def create_category(
 @router.get("/brands", response_model=list[BrandResponse])
 async def list_brands(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("product:read")),
 ):
     result = await db.execute(select(Brand))
     return result.scalars().all()
@@ -65,7 +65,7 @@ async def list_brands(
 async def create_brand(
     data: BrandCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("product:write")),
 ):
     brand = Brand(**data.model_dump())
     db.add(brand)
@@ -77,6 +77,7 @@ async def create_brand(
 @router.get("/units", response_model=list[UnitResponse])
 async def list_units(
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:read")),
 ):
     result = await db.execute(select(Unit))
     return result.scalars().all()
@@ -86,7 +87,7 @@ async def list_units(
 async def create_unit(
     data: UnitCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("product:write")),
 ):
     unit = Unit(**data.model_dump())
     db.add(unit)
@@ -103,7 +104,7 @@ async def list_products(
     category_id: str = Query(None),
     product_type: str = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("product:read")),
 ):
     query = select(Product).options(selectinload(Product.category), selectinload(Product.brand))
 
@@ -136,7 +137,7 @@ async def list_products(
 async def get_product(
     product_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("product:read")),
 ):
     result = await db.execute(
         select(Product).options(selectinload(Product.category), selectinload(Product.brand))
@@ -152,6 +153,7 @@ async def get_product(
 async def get_product_by_barcode(
     barcode: str,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:read")),
 ):
     result = await db.execute(
         select(Product).options(selectinload(Product.category), selectinload(Product.brand))
@@ -167,7 +169,7 @@ async def get_product_by_barcode(
 async def create_product(
     data: ProductCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("product:write")),
 ):
     existing = await db.execute(select(Product).where(
         (Product.sku == data.sku) | (Product.barcode == data.barcode)
@@ -190,7 +192,7 @@ async def update_product(
     product_id: str,
     data: ProductUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("product:write")),
 ):
     result = await db.execute(select(Product).where(Product.id == product_id))
     product = result.scalar_one_or_none()
@@ -209,7 +211,7 @@ async def update_product(
 async def list_variants(
     product_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("product:read")),
 ):
     result = await db.execute(
         select(ProductVariant)
@@ -224,7 +226,7 @@ async def create_variant(
     product_id: str,
     data: VariantCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("product:write")),
 ):
     result = await db.execute(select(Product).where(Product.id == product_id))
     if not result.scalar_one_or_none():
@@ -246,7 +248,7 @@ async def update_variant(
     variant_id: str,
     data: VariantCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("product:write")),
 ):
     result = await db.execute(select(ProductVariant).where(ProductVariant.id == variant_id))
     variant = result.scalar_one_or_none()
@@ -265,7 +267,7 @@ async def update_variant(
 async def delete_variant(
     variant_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("product:write")),
 ):
     result = await db.execute(select(ProductVariant).where(ProductVariant.id == variant_id))
     variant = result.scalar_one_or_none()

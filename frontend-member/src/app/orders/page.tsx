@@ -6,7 +6,7 @@ import Link from 'next/link'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
 import { storeAPI } from '@/lib/api'
-import { formatCurrency, getMemberToken, clearMemberSession } from '@/lib/utils'
+import { formatCurrency, getMemberToken, getCustomerToken, clearMemberSession } from '@/lib/utils'
 import { Package, Clock, CheckCircle, XCircle, Truck, ShoppingBag, ChevronRight } from 'lucide-react'
 import { format } from 'date-fns'
 
@@ -32,12 +32,14 @@ export default function OrdersPage() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    if (!getMemberToken()) { router.push('/login'); return }
+    const token = getMemberToken() || getCustomerToken()
+    if (!token) { router.push('/customer/login'); return }
     storeAPI.orders.list({ limit: 20 }).then(r => {
       setOrders(r.data?.items || r.data || [])
     }).catch(() => {
       clearMemberSession()
-      router.push('/login')
+      localStorage.removeItem('customer_token')
+      router.push('/customer/login')
     }).finally(() => setLoading(false))
   }, [])
 

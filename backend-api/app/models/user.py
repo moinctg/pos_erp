@@ -9,6 +9,8 @@ from app.core.database import Base
 
 
 class UserRole(str, enum.Enum):
+    CUSTOMER = "customer"
+    MEMBER = "member"
     ADMIN = "admin"
     MANAGER = "manager"
     CASHIER = "cashier"

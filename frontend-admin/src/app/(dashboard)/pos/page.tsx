@@ -31,6 +31,7 @@ export default function POSPage() {
   const [searchTerm, setSearchTerm] = useState('')
   const [scannerActive, setScannerActive] = useState(true)
   const [lastScan, setLastScan] = useState('')
+  const [lastOrder, setLastOrder] = useState<any>(null)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -142,12 +143,13 @@ export default function POSPage() {
 
   const createOrderMutation = useMutation({
     mutationFn: (data: any) => posAPI.orders.create(data),
-    onSuccess: () => {
+    onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['pos-orders'] })
       toast.success('Order completed successfully!')
       setCart([])
       setMemberInfo(null)
       setMemberId('')
+      setLastOrder(res.data)
     },
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Order failed'),
   })
@@ -365,6 +367,15 @@ export default function POSPage() {
           >
             {createOrderMutation.isPending ? 'Processing...' : `Pay ${formatCurrency(total)}`}
           </button>
+
+          {lastOrder?.id && (
+            <button
+              onClick={() => window.open(`/dashboard/pos/receipt?id=${lastOrder.id}`, '_blank')}
+              className="w-full mt-2 py-2.5 border border-gray-300 text-gray-700 rounded-lg font-medium text-sm hover:bg-gray-50 transition"
+            >
+              Print Receipt
+            </button>
+          )}
         </Card>
       </div>
     </div>

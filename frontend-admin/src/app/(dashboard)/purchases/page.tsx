@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { purchasesAPI, vendorsAPI, productsAPI } from '@/lib/api'
+import { purchasesAPI, vendorsAPI, productsAPI, inventoryAPI } from '@/lib/api'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { Card } from '@/components/ui/Card'
 import { toast } from 'sonner'
@@ -27,9 +27,20 @@ export default function PurchasesPage() {
     queryFn: () => vendorsAPI.list({ size: 100 }).then((r) => r.data),
   })
 
+  const { data: warehouses } = useQuery({
+    queryKey: ['warehouses-list'],
+    queryFn: () => inventoryAPI.warehouses.list().then((r) => r.data),
+  })
+
   const { data: products } = useQuery({
     queryKey: ['products-all'],
-    queryFn: () => productsAPI.list({ size: 200 }).then((r) => r.data),
+    queryFn: () => productsAPI.list({ size: 1000 }).then((r) => r.data),
+  })
+
+  const [prodSearch, setProdSearch] = useState('')
+  const { data: searchedProducts } = useQuery({
+    queryKey: ['products-search', prodSearch],
+    queryFn: () => productsAPI.list({ search: prodSearch || undefined, size: 50 }).then((r) => r.data),
   })
 
   const { data: performance } = useQuery({
@@ -45,7 +56,7 @@ export default function PurchasesPage() {
 
   const [receiveForm, setReceiveForm] = useState({
     po_id: '', notes: '',
-    items: [] as { product_id: string; quantity: number; unit_price: number }[],
+    items: [] as { product_id: string; quantity: number; unit_price: number; product_name?: string }[],
   })
 
   const [comparisonProduct, setComparisonProduct] = useState('')
@@ -96,6 +107,7 @@ export default function PurchasesPage() {
         notes: '',
         items: po.items.filter((i: any) => i.quantity > i.received_quantity).map((i: any) => ({
           product_id: i.product_id,
+          product_name: i.product_name,
           quantity: i.quantity - i.received_quantity,
           unit_price: i.unit_price,
         })),
@@ -226,13 +238,21 @@ export default function PurchasesPage() {
         <Card className="p-6">
           <h3 className="font-semibold text-gray-900 mb-4">Create Purchase Order</h3>
           <form onSubmit={handleCreatePO}>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Vendor *</label>
                 <select value={poForm.vendor_id} onChange={(e) => setPoForm({ ...poForm, vendor_id: e.target.value })}
                   className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500" required>
                   <option value="">Select vendor</option>
                   {vendors?.items?.map((v: any) => (<option key={v.id} value={v.id}>{v.company_name}</option>))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Warehouse *</label>
+                <select value={poForm.warehouse_id} onChange={(e) => setPoForm({ ...poForm, warehouse_id: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500" required>
+                  <option value="">Select warehouse</option>
+                  {warehouses?.items?.map((w: any) => (<option key={w.id} value={w.id}>{w.name}</option>))}
                 </select>
               </div>
               <div>
@@ -252,6 +272,8 @@ export default function PurchasesPage() {
                 <h4 className="font-medium text-gray-700">Order Items</h4>
                 <button type="button" onClick={addItem} className="text-sm text-blue-600 hover:text-blue-800">+ Add Item</button>
               </div>
+              <input type="text" value={prodSearch} onChange={(e) => setProdSearch(e.target.value)}
+                placeholder="Search products by name or SKU..." className="w-full mb-3 px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500" />
               <table className="w-full text-sm border rounded-lg">
                 <thead className="bg-gray-50">
                   <tr>
@@ -269,7 +291,7 @@ export default function PurchasesPage() {
                         <select value={item.product_id} onChange={(e) => updateItem(i, 'product_id', e.target.value)}
                           className="w-full px-2 py-1.5 border rounded text-sm outline-none" required={i === 0}>
                           <option value="">Select product</option>
-                          {products?.items?.map((p: any) => (<option key={p.id} value={p.id}>{p.name}</option>))}
+                          {(searchedProducts?.items ?? products?.items ?? []).map((p: any) => (<option key={p.id} value={p.id}>{p.name} ({p.sku})</option>))}
                         </select>
                       </td>
                       <td className="px-3 py-2">
@@ -342,7 +364,7 @@ export default function PurchasesPage() {
                 <tbody>
                   {receiveForm.items.map((item, i) => (
                     <tr key={i} className="border-t">
-                      <td className="px-3 py-2">{item.product_id}</td>
+                      <td className="px-3 py-2">{item.product_name || item.product_id}</td>
                       <td className="px-3 py-2">
                         <input type="number" min="0.01" step="0.01" value={item.quantity || ''}
                           onChange={(e) => {

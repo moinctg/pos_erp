@@ -193,6 +193,25 @@ async def payment_ipn(
     return {"status": "PROCESSED"}
 
 
+@router.get("/sslcommerz/status")
+async def sslcommerz_status():
+    """Report SSLCommerz configuration for testing/verification."""
+    from app.services.payment_gateway import SSLCommerzGateway
+    gw = SSLCommerzGateway()
+    configured = bool(gw.store_id and gw.store_passwd)
+    return {
+        "gateway": "ssl_commerz",
+        "configured": configured,
+        "mode": "live" if gw.is_live else "sandbox",
+        "base_url": gw.base_url,
+        "note": (
+            "Ready. Use POST /payments/initiate with gateway='ssl_commerz' to start a payment."
+            if configured else
+            "Set SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD in .env to enable."
+        ),
+    }
+
+
 @router.get("/gateways")
 async def list_gateways():
     return {

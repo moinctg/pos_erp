@@ -80,6 +80,17 @@ function CompanySetupTab() {
     website: '', currency: 'BDT', tax_id: '', bin: '', logo_url: '', barcode_format: 'CODE128',
   })
   const [hasCompany, setHasCompany] = useState(false)
+  const [logoFile, setLogoFile] = useState<File | null>(null)
+
+  const uploadLogoMutation = useMutation({
+    mutationFn: (file: File) => companiesAPI.uploadLogo(form.id!, file),
+    onSuccess: (res: any) => {
+      queryClient.invalidateQueries({ queryKey: ['default-company'] })
+      setLogoFile(null)
+      toast.success('Logo uploaded')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Upload failed'),
+  })
 
   const { data: company, isLoading } = useQuery({
     queryKey: ['default-company'],
@@ -163,6 +174,29 @@ function CompanySetupTab() {
               className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 disabled:opacity-50">
               <RefreshCw className="w-4 h-4" /> {seedMutation.isPending ? 'Creating...' : 'Create Default'}
             </button>
+          </div>
+        </Card>
+      )}
+
+      {hasCompany && form.id && (
+        <Card className="p-6">
+          <h3 className="font-semibold text-gray-900 border-b pb-2 mb-4">Company Logo (ERP Brand Logo)</h3>
+          <div className="flex items-center gap-4">
+            {form.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={form.logo_url} alt="logo" className="h-20 w-20 object-contain border rounded" />
+            ) : (
+              <div className="h-20 w-20 border rounded flex items-center justify-center text-gray-400 text-xs">No Logo</div>
+            )}
+            <div className="space-y-2">
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                onChange={(e) => setLogoFile(e.target.files?.[0] || null)} className="text-sm" />
+              <button onClick={() => logoFile && uploadLogoMutation.mutate(logoFile)}
+                disabled={!logoFile || uploadLogoMutation.isPending}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 disabled:opacity-50">
+                {uploadLogoMutation.isPending ? 'Uploading...' : 'Upload Logo'}
+              </button>
+            </div>
           </div>
         </Card>
       )}

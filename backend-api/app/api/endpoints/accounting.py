@@ -6,7 +6,7 @@ from datetime import datetime, timezone, date, timedelta
 import random, string
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_permission
 from app.models.accounting import Account, AccountType, JournalEntry, JournalLine
 from app.models.order import Order
 from app.models.user import User
@@ -53,7 +53,7 @@ DEFAULT_ACCOUNTS = [
 @router.post("/seed", status_code=201)
 async def seed_default_accounts(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("accounting:write")),
 ):
     existing = await db.execute(select(func.count(Account.id)))
     if existing.scalar() > 0:
@@ -74,7 +74,7 @@ async def seed_default_accounts(
 async def list_accounts(
     account_type: str = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("accounting:read")),
 ):
     query = select(Account).order_by(Account.code)
     if account_type:
@@ -108,7 +108,7 @@ async def list_accounts(
 async def create_account(
     data: AccountCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("accounting:write")),
 ):
     existing = await db.execute(select(Account).where(Account.code == data.code))
     if existing.scalar_one_or_none():
@@ -137,7 +137,7 @@ async def update_account(
     account_id: str,
     data: AccountUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("accounting:write")),
 ):
     result = await db.execute(select(Account).where(Account.id == account_id))
     account = result.scalar_one_or_none()
@@ -161,7 +161,7 @@ async def update_account(
 async def create_journal_entry(
     data: JournalEntryCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("accounting:write")),
 ):
     total_debit = sum(l.debit for l in data.lines)
     total_credit = sum(l.credit for l in data.lines)
@@ -213,7 +213,7 @@ async def list_journal_entries(
     date_to: str = Query(None),
     limit: int = Query(50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("accounting:read")),
 ):
     query = text("""
         SELECT je.id, je.entry_number, je.entry_date, je.description,
@@ -300,7 +300,7 @@ async def get_journal_entry(entry_id: str, db: AsyncSession, current_user: User)
 async def trial_balance(
     as_of_date: str = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("accounting:read")),
 ):
     query = text("""
         SELECT a.id, a.code, a.name, a.account_type::text,
@@ -361,7 +361,7 @@ async def account_ledger(
     date_from: str = Query(None),
     date_to: str = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("accounting:read")),
 ):
     account = await db.execute(select(Account).where(Account.id == account_id))
     acc = account.scalar_one_or_none()
@@ -423,7 +423,7 @@ async def profit_loss(
     date_from: str = Query(None),
     date_to: str = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("accounting:read")),
 ):
     if not date_to:
         date_to = date.today().isoformat()
@@ -510,7 +510,7 @@ async def profit_loss(
 async def balance_sheet(
     as_of_date: str = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("accounting:read")),
 ):
     if not as_of_date:
         as_of_date = date.today().isoformat()
@@ -572,11 +572,11 @@ async def balance_sheet(
 
 @router.get("/cash-book", response_model=CashBookResponse)
 async def cash_book(
+    account_id: str = Query(None),
     date_from: str = Query(None),
     date_to: str = Query(None),
-    account_id: str = Query(None, description="Cash or Bank account ID"),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("accounting:read")),
 ):
     if not account_id:
         result = await db.execute(

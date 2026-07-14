@@ -6,7 +6,7 @@ import Link from 'next/link'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
 import { storeAPI } from '@/lib/api'
-import { formatCurrency, getCart, saveCart, getMemberToken, clearMemberSession } from '@/lib/utils'
+import { formatCurrency, getCart, saveCart, getMemberToken, getCustomerToken, clearMemberSession } from '@/lib/utils'
 import { CreditCard, MapPin, Truck, Store, CheckCircle, Smartphone, Landmark, Tag, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -36,10 +36,10 @@ export default function CheckoutPage() {
   const [couponDiscount, setCouponDiscount] = useState(0)
   const [validatingCoupon, setValidatingCoupon] = useState(false)
 
-  const token = getMemberToken()
+  const token = getMemberToken() || getCustomerToken()
 
   useEffect(() => {
-    if (!token) { router.push('/login'); return }
+    if (!token) { router.push('/customer/login'); return }
     const cart = getCart()
     if (cart.length === 0) router.push('/cart')
     setItems(cart)
@@ -105,7 +105,7 @@ export default function CheckoutPage() {
       setOrdered(true)
       toast.success('Order placed successfully!')
     } catch (err: any) {
-      if (err.response?.status === 401) { clearMemberSession(); router.push('/login'); return }
+      if (err.response?.status === 401) { clearMemberSession(); localStorage.removeItem('customer_token'); router.push('/customer/login'); return }
       toast.error(err.response?.data?.detail || 'Checkout failed')
     }
     setLoading(false)

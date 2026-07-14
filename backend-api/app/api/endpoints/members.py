@@ -10,7 +10,7 @@ from uuid import uuid4
 from datetime import datetime, timezone, date
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_permission
 from app.core.security import create_access_token, decode_token
 from app.core.audit import log_audit
 from app.models.member import Member, MemberFamily, MemberContribution, MemberCard, MembershipStatus
@@ -45,7 +45,7 @@ async def list_members(
     search: str = Query(None),
     status: str = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("member:read")),
 ):
     query = select(Member).options(
         selectinload(Member.family_members),
@@ -77,7 +77,7 @@ async def list_members(
 async def get_member(
     member_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("member:read")),
 ):
     query = select(Member).options(
         selectinload(Member.family_members),
@@ -96,7 +96,7 @@ async def get_member(
 async def create_member(
     data: MemberCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("member:write")),
 ):
     existing = await db.execute(select(Member).where(Member.phone == data.phone))
     if existing.scalar_one_or_none():
@@ -131,7 +131,7 @@ async def update_member(
     member_id: str,
     data: MemberUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("member:write")),
 ):
     result = await db.execute(select(Member).where(Member.id == member_id))
     member = result.scalar_one_or_none()
@@ -155,7 +155,7 @@ async def update_member(
 async def approve_member(
     member_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("member:write")),
 ):
     result = await db.execute(select(Member).where(Member.id == member_id))
     member = result.scalar_one_or_none()
@@ -176,7 +176,7 @@ async def add_family_member(
     member_id: str,
     data: MemberFamilyCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("member:write")),
 ):
     result = await db.execute(select(Member).where(Member.id == member_id))
     if not result.scalar_one_or_none():
@@ -193,7 +193,7 @@ async def add_family_member(
 async def get_contributions(
     member_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("member:read")),
 ):
     result = await db.execute(
         select(MemberContribution).where(MemberContribution.member_id == member_id)
@@ -207,7 +207,7 @@ async def add_contribution(
     member_id: str,
     data: MemberContributionCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("member:write")),
 ):
     result = await db.execute(select(Member).where(Member.id == member_id))
     member = result.scalar_one_or_none()
@@ -305,7 +305,7 @@ async def upload_document(
     document_type: str = Form(...),
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("member:write")),
 ):
     result = await db.execute(select(Member).where(Member.id == member_id))
     member = result.scalar_one_or_none()
@@ -335,7 +335,7 @@ async def upload_document(
 async def list_documents(
     member_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("member:read")),
 ):
     result = await db.execute(
         select(Document).where(Document.member_id == member_id).order_by(Document.created_at.desc())
@@ -343,12 +343,12 @@ async def list_documents(
     return result.scalars().all()
 
 
-@router.post("/documents/{document_id}/verify")
+@router.post("/{member_id}/documents/{document_id}/verify")
 async def verify_document(
     document_id: str,
     data: KYCVerificationRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("member:write")),
 ):
     result = await db.execute(select(Document).where(Document.id == document_id))
     doc = result.scalar_one_or_none()

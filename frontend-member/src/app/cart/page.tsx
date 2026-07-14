@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
-import { formatCurrency, getCart, saveCart, getMemberToken } from '@/lib/utils'
+import { formatCurrency, getCart, saveCart, getMemberToken, getCustomerToken } from '@/lib/utils'
 import { storeAPI } from '@/lib/api'
 import { ShoppingCart, Minus, Plus, Trash2, Tag, ArrowLeft } from 'lucide-react'
 import { toast } from 'sonner'
@@ -25,7 +25,7 @@ export default function CartPage() {
 
   const subtotal = items.reduce((s, i) => s + i.quantity * (i.product.member_price || i.product.selling_price), 0)
   const total = Math.max(0, subtotal - couponDiscount)
-  const token = getMemberToken()
+  const token = getMemberToken() || getCustomerToken()
 
   const updateQuantity = (productId: string, delta: number) => {
     const updated = items.map(item => {
@@ -163,7 +163,7 @@ export default function CartPage() {
                   <span>Total</span><span>{formatCurrency(total)}</span>
                 </div>
               </div>
-              <button onClick={() => router.push(token ? '/checkout' : '/login')}
+              <button onClick={() => router.push(token ? '/checkout' : '/customer/login')}
                 className="w-full py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition mt-4">
                 {token ? 'Proceed to Checkout' : 'Login to Checkout'}
               </button>

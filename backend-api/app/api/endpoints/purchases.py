@@ -7,7 +7,7 @@ from datetime import datetime, timezone, date
 import random, string
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_permission
 from app.models.purchase import PurchaseOrder, PurchaseOrderItem, PurchaseReceipt, PurchaseOrderStatus
 from app.models.vendor import Vendor
 from app.models.inventory import Warehouse, Inventory, StockMovement, MovementType, Batch
@@ -44,7 +44,7 @@ async def list_purchase_orders(
     date_from: str = Query(None),
     date_to: str = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("purchase:read")),
 ):
     query = text("""
         SELECT po.id, po.po_number, po.vendor_id, v.company_name as vendor_name,
@@ -120,7 +120,7 @@ async def list_purchase_orders(
 async def get_purchase_order(
     po_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("purchase:read")),
 ):
     result = await db.execute(
         text("""
@@ -174,7 +174,7 @@ async def get_purchase_order(
 async def create_purchase_order(
     data: PurchaseOrderCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("purchase:write")),
 ):
     vendor = await db.execute(select(Vendor).where(Vendor.id == data.vendor_id))
     if not vendor.scalar_one_or_none():
@@ -225,7 +225,7 @@ async def update_purchase_order(
     po_id: str,
     data: PurchaseOrderUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("purchase:write")),
 ):
     result = await db.execute(select(PurchaseOrder).where(PurchaseOrder.id == po_id))
     po = result.scalar_one_or_none()
@@ -248,7 +248,7 @@ async def update_purchase_order(
 async def approve_purchase_order(
     po_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("purchase:write")),
 ):
     result = await db.execute(select(PurchaseOrder).where(PurchaseOrder.id == po_id))
     po = result.scalar_one_or_none()
@@ -267,7 +267,7 @@ async def receive_goods(
     po_id: str,
     data: PurchaseReceiptCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("purchase:write")),
 ):
     result = await db.execute(
         select(PurchaseOrder).options(selectinload(PurchaseOrder.items))
@@ -347,7 +347,7 @@ async def receive_goods(
 async def cancel_purchase_order(
     po_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("purchase:write")),
 ):
     result = await db.execute(select(PurchaseOrder).where(PurchaseOrder.id == po_id))
     po = result.scalar_one_or_none()
@@ -363,7 +363,7 @@ async def cancel_purchase_order(
 @router.get("/vendors/performance", response_model=list[VendorPerformanceResponse])
 async def vendor_performance(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("purchase:read")),
 ):
     result = await db.execute(
         text("""
@@ -396,7 +396,7 @@ async def vendor_performance(
 async def supplier_comparison(
     product_id: str = Query(...),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("purchase:read")),
 ):
     result = await db.execute(
         text("""
@@ -441,7 +441,7 @@ async def supplier_comparison(
 @router.post("/auto-reorder")
 async def auto_generate_reorder(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("purchase:write")),
 ):
     result = await db.execute(
         text("""
@@ -522,7 +522,7 @@ async def purchase_return(
     quantity: float = Query(...),
     reason: str = Query("Defective/ damaged goods"),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("purchase:write")),
 ):
     result = await db.execute(
         select(PurchaseOrder).options(selectinload(PurchaseOrder.items))

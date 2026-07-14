@@ -23,7 +23,11 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       localStorage.removeItem('access_token')
       if (typeof window !== 'undefined') {
-        window.location.href = '/auth/login'
+        // Only bounce to login if we're not already there (avoid hijacking
+        // post-login SPA navigation with a hard reload).
+        if (!window.location.pathname.startsWith('/auth/')) {
+          window.location.href = '/auth/login'
+        }
       }
     }
     return Promise.reject(error)
@@ -107,6 +111,7 @@ export const posAPI = {
     list: (params?: any) => api.get('/pos/orders', { params }),
     get: (id: string) => api.get(`/pos/orders/${id}`),
     create: (data: any) => api.post('/pos/orders', data),
+    boucher: (id: string) => api.get(`/pos/orders/${id}/boucher`),
   },
   todaySummary: () => api.get('/pos/today/summary'),
 }
@@ -238,6 +243,13 @@ export const companiesAPI = {
   getDefault: () => api.get('/companies/default'),
   create: (data: any) => api.post('/companies/', data),
   update: (id: string, data: any) => api.put(`/companies/${id}`, data),
+  uploadLogo: (id: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return api.post(`/companies/${id}/logo`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
   seed: () => api.post('/companies/seed'),
 }
 

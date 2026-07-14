@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import api from '@/lib/api'
 import { toast } from 'sonner'
-import { ArrowLeft, User, Phone, Fingerprint, MapPin, Calendar, DollarSign } from 'lucide-react'
+import { ArrowLeft, User, Phone, Fingerprint, MapPin, Calendar, DollarSign, Copy, CheckCircle2 } from 'lucide-react'
 
 export default function RegisterPage() {
   const [form, setForm] = useState({
@@ -16,15 +16,17 @@ export default function RegisterPage() {
   })
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState(false)
+  const [data, setData] = useState<any>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
     try {
-      await api.post('/members/register', {
+      const res = await api.post('/members/register', {
         ...form,
         monthly_contribution: parseFloat(form.monthly_contribution) || 0,
       })
+      setData(res.data)
       setDone(true)
       toast.success('Registration submitted for approval')
     } catch (err: any) {
@@ -33,16 +35,43 @@ export default function RegisterPage() {
     setLoading(false)
   }
 
+  const membership = data?.membership_number || ''
+  const memberId = data?.member_id || ''
+
+  const copy = (text: string) => {
+    navigator.clipboard.writeText(text)
+    toast.success('Copied')
+  }
+
   if (done) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary-500 to-primary-900 p-4">
-        <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-md text-center">
-          <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <User className="w-8 h-8 text-green-600" />
+        <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-md text-center space-y-4">
+          <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-2">
+            <CheckCircle2 className="w-8 h-8 text-green-600" />
           </div>
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">Registration Submitted!</h1>
-          <p className="text-gray-500 mb-6">Your membership application is being reviewed. You will be notified once approved.</p>
-          <Link href="/" className="text-primary-600 hover:underline text-sm">Back to store</Link>
+          <h1 className="text-2xl font-bold text-gray-900">Registration Submitted!</h1>
+          <p className="text-gray-500">{"আপনার সদস্যতা নিবন্ধন Bàibert হয়েছে। অ্যাডমিন অনুমোদনের পর লগইন করতে পারবেন।"}</p>
+
+          <div className="bg-gray-50 rounded-xl p-4 text-left space-y-2 text-sm">
+            <p className="text-xs text-gray-500 uppercase">Your Credentials (required for login)</p>
+            <div className="flex items-center justify-between">
+              <span className="text-gray-700">Membership Number</span>
+              <button onClick={() => copy(membership)} className="flex items-center gap-1 text-green-700 font-medium">
+                {membership} <Copy className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-gray-700">Phone</span>
+              <span className="text-gray-900 font-medium">{form.phone}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-gray-700">Member ID</span>
+              <span className="text-gray-500 text-xs">{memberId}</span>
+            </div>
+          </div>
+
+          <Link href="/login" className="inline-block w-full py-2.5 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition">Go to Login</Link>
         </div>
       </div>
     )
@@ -57,7 +86,7 @@ export default function RegisterPage() {
         <div className="bg-white rounded-2xl shadow-2xl p-8">
           <div className="text-center mb-6">
             <h1 className="text-2xl font-bold text-gray-900">Member Registration</h1>
-            <p className="text-sm text-gray-500 mt-1">Join our cooperative society</p>
+            <p className="text-sm text-gray-500 mt-1">{"বারাকাহ কনজ্যুমার্স ক্লাউড মার্ট — সদস্যতা"}</p>
           </div>
           <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="md:col-span-2">

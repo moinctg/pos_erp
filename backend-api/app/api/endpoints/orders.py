@@ -156,6 +156,23 @@ async def list_orders(
     )
 
 
+@router.get("/track", response_model=OrderResponse)
+async def track_order(
+    order_number: str = Query(..., description="Order number"),
+    phone: str = Query(..., description="Customer phone number used at checkout"),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.items))
+        .where(Order.order_number == order_number, Order.customer_phone == phone)
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return order
+
+
 @router.get("/{order_id}", response_model=OrderResponse)
 async def get_order(
     order_id: str,

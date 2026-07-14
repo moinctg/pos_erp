@@ -7,12 +7,14 @@ from datetime import datetime, timezone, date
 import random, string
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_permission
 from app.models.pos import POSSession, SessionStatus
 from app.models.order import Order, OrderItem, OrderStatus, OrderType, PaymentMethod, PaymentStatus
 from app.models.product import Product
 from app.models.member import Member
 from app.models.user import User
+from app.models.company import Company
+from app.models.accounting import JournalEntry, JournalLine, Account, AccountType
 from app.schemas.order import OrderCreate, OrderResponse, OrderListResponse, OrderItemCreate
 from app.schemas.pos import POSSessionCreate, POSSessionResponse, POSSessionClose
 
@@ -30,11 +32,58 @@ def generate_session_number() -> str:
     return f"POS-{ts}"
 
 
+async def post_sales_voucher(db: AsyncSession, order: Order, user_id) -> None:
+    """Auto-create an accounting voucher (journal entry) for a completed POS sale.
+
+    Debits Cash/Bank and credits Sales Revenue, then updates account balances.
+    Best-effort: failures are logged but do not break the sale.
+    """
+    import logging
+    logger = logging.getLogger("pos_erp.pos")
+
+    company = (await db.execute(select(Company).where(Company.is_active == True).limit(1))).scalar_one_or_none()
+    if not company:
+        return
+
+    cash = (await db.execute(select(Account).where(Account.code == "1000"))).scalar_one_or_none()
+    bank = (await db.execute(select(Account).where(Account.code == "1100"))).scalar_one_or_none()
+    sales = (await db.execute(select(Account).where(Account.code == "4000"))).scalar_one_or_none()
+    if not cash or not sales:
+        return
+
+    debit_account = cash if order.payment_method in (PaymentMethod.CASH, None, "cash") else (bank or cash)
+
+    entry = JournalEntry(
+        entry_number=generate_order_number().replace("ORD", "JE"),
+        entry_date=datetime.now(timezone.utc).date(),
+        description=f"POS Sale {order.order_number}",
+        company_id=company.id,
+        reference_type="pos_order",
+        reference_id=order.id,
+        created_by=user_id,
+    )
+    db.add(entry)
+    await db.flush()
+
+    lines = [
+        JournalLine(entry_id=entry.id, account_id=debit_account.id, debit=order.total_amount, description="Cash/Bank received"),
+        JournalLine(entry_id=entry.id, account_id=sales.id, credit=order.total_amount, description="Sales revenue"),
+    ]
+    for line in lines:
+        db.add(line)
+        acc = (await db.execute(select(Account).where(Account.id == line.account_id))).scalar_one()
+        if acc.account_type in (AccountType.ASSET, AccountType.EXPENSE):
+            acc.balance += line.debit - line.credit
+        else:
+            acc.balance += line.credit - line.debit
+    await db.flush()
+
+
 @router.post("/sessions", response_model=POSSessionResponse, status_code=201)
 async def open_session(
     data: POSSessionCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos:write")),
 ):
     session = POSSession(
         session_number=generate_session_number(),
@@ -50,7 +99,7 @@ async def open_session(
 @router.get("/sessions", response_model=list[POSSessionResponse])
 async def list_sessions(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos:read")),
 ):
     result = await db.execute(
         select(POSSession).order_by(POSSession.opened_at.desc()).limit(50)
@@ -63,7 +112,7 @@ async def close_session(
     session_id: str,
     data: POSSessionClose,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos:write")),
 ):
     result = await db.execute(select(POSSession).where(POSSession.id == session_id))
     session = result.scalar_one_or_none()
@@ -84,7 +133,7 @@ async def close_session(
 async def create_order(
     data: OrderCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos:write")),
 ):
     member = None
     if data.member_id:
@@ -157,6 +206,12 @@ async def create_order(
     await db.flush()
     await db.refresh(order)
 
+    try:
+        await post_sales_voucher(db, order, current_user.id)
+    except Exception as exc:  # best-effort accounting post
+        import logging
+        logging.getLogger("pos_erp.pos").warning(f"Sales voucher not posted: {exc}")
+
     result = await db.execute(
         select(Order).options(selectinload(Order.items)).where(Order.id == order.id)
     )
@@ -171,7 +226,7 @@ async def list_orders(
     date_from: str = Query(None),
     date_to: str = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos:read")),
 ):
     query = select(Order).options(selectinload(Order.items))
 
@@ -198,7 +253,7 @@ async def list_orders(
 async def get_order(
     order_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos:read")),
 ):
     result = await db.execute(
         select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
@@ -209,10 +264,59 @@ async def get_order(
     return order
 
 
+@router.get("/orders/{order_id}/boucher")
+async def order_boucher(
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("pos:read")),
+):
+    """Printable sales boucher/receipt for a POS order, including company logo."""
+    result = await db.execute(
+        select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    company = (await db.execute(select(Company).where(Company.is_active == True).limit(1))).scalar_one_or_none()
+
+    return {
+        "order_number": order.order_number,
+        "created_at": str(order.created_at),
+        "customer_name": order.customer_name,
+        "customer_phone": order.customer_phone,
+        "payment_method": order.payment_method,
+        "subtotal": float(order.subtotal),
+        "discount_amount": float(order.discount_amount),
+        "total_amount": float(order.total_amount),
+        "paid_amount": float(order.paid_amount),
+        "items": [
+            {
+                "product_name": i.product_name,
+                "sku": i.sku,
+                "quantity": float(i.quantity),
+                "unit_price": float(i.unit_price),
+                "discount_percent": float(i.discount_percent),
+                "total_price": float(i.total_price),
+            }
+            for i in order.items
+        ],
+        "company": {
+            "name": company.name if company else None,
+            "name_bn": company.name_bn if company else None,
+            "address": company.address if company else None,
+            "phone": company.phone if company else None,
+            "logo_url": company.logo_url if company else None,
+            "receipt_header": company.pos_receipt_header if company else None,
+            "receipt_footer": company.pos_receipt_footer if company else None,
+        },
+    }
+
+
 @router.get("/today/summary")
 async def today_summary(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos:read")),
 ):
     today_start = datetime.combine(date.today(), datetime.min.time()).replace(tzinfo=timezone.utc)
 
@@ -240,7 +344,7 @@ async def today_summary(
 async def hold_order(
     order_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos:write")),
 ):
     result = await db.execute(
         select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
@@ -258,7 +362,7 @@ async def hold_order(
 @router.post("/orders/recall")
 async def recall_held_orders(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos:write")),
 ):
     result = await db.execute(
         select(Order).options(selectinload(Order.items))
@@ -284,7 +388,7 @@ async def recall_held_orders(
 async def resume_order(
     order_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos:write")),
 ):
     result = await db.execute(
         select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
@@ -318,7 +422,7 @@ async def resume_order(
 @router.get("/orders/hold")
 async def list_held_orders(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos:read")),
 ):
     result = await db.execute(
         select(Order).options(selectinload(Order.items))
@@ -348,7 +452,7 @@ async def split_payment(
     card_amount: float = Query(0, ge=0),
     credit_amount: float = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("pos:write")),
 ):
     result = await db.execute(
         select(Order).options(selectinload(Order.items)).where(Order.id == order_id)

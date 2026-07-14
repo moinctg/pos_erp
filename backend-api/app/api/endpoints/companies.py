@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from pydantic import BaseModel
@@ -157,7 +157,41 @@ async def update_company(
     }
 
 
-@router.post("/seed", status_code=201)
+@router.post("/{company_id}/logo", status_code=200)
+async def upload_company_logo(
+    company_id: str,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from uuid import UUID
+    import os
+
+    result = await db.execute(select(Company).where(Company.id == UUID(company_id)))
+    company = result.scalar_one_or_none()
+    if not company:
+        raise HTTPException(status_code=404, detail="Company not found")
+
+    allowed = {"png", "jpg", "jpeg", "webp", "svg"}
+    ext = (file.filename or "").rsplit(".", 1)[-1].lower()
+    if ext not in allowed:
+        raise HTTPException(status_code=400, detail="Only png/jpg/webp/svg images allowed")
+
+    upload_dir = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "static", "uploads", "logos",
+    )
+    os.makedirs(upload_dir, exist_ok=True)
+    filename = f"company-{company.id}.{ext}"
+    path = os.path.join(upload_dir, filename)
+    content = await file.read()
+    with open(path, "wb") as f:
+        f.write(content)
+
+    company.logo_url = f"/uploads/logos/{filename}"
+    await db.flush()
+    await db.refresh(company)
+    return {"id": str(company.id), "logo_url": company.logo_url}
 async def seed_company(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),

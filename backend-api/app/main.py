@@ -18,7 +18,7 @@ from app.core.exceptions import (
     unhandled_exception_handler,
 )
 from app.core.middleware import SecurityHeadersMiddleware, RequestLoggingMiddleware
-from app.api.endpoints import auth, members, products, pos, vendors, dashboard, accounting, inventory, purchases, delivery, crm, orders, subscriptions, tracking, companies, budgets, insights, marketing, sso, currency, edi, soc2, monthly_obligation, ecommerce, coupons, payments, users, reports, addresses, settings
+from app.api.endpoints import auth, members, products, pos, vendors, dashboard, accounting, inventory, purchases, delivery, crm, orders, subscriptions, tracking, companies, budgets, insights, marketing, sso, currency, edi, soc2, monthly_obligation, ecommerce, coupons, payments, users, reports, addresses, settings as settings_ep
 
 
 setup_logging(settings.LOG_LEVEL)
@@ -101,7 +101,7 @@ app.include_router(payments.router, prefix=settings.API_V1_STR)
 app.include_router(users.router, prefix=settings.API_V1_STR)
 app.include_router(reports.router, prefix=settings.API_V1_STR)
 app.include_router(addresses.router, prefix=settings.API_V1_STR)
-app.include_router(settings.router, prefix=settings.API_V1_STR)
+app.include_router(settings_ep.router, prefix=settings.API_V1_STR)
 
 
 try:
@@ -111,6 +111,13 @@ try:
     logger.info("Prometheus metrics mounted at /metrics")
 except ImportError:
     logger.warning("prometheus_client not available, /metrics disabled")
+
+import os
+from fastapi.staticfiles import StaticFiles
+
+_UPLOAD_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "uploads")
+os.makedirs(_UPLOAD_ROOT, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=_UPLOAD_ROOT), name="uploads")
 
 
 @app.get("/health")

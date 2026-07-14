@@ -16,6 +16,7 @@ export default function VendorsPage() {
   const [formData, setFormData] = useState({
     company_name: '', contact_person: '', phone: '', email: '',
     address: '', city: '', division: '',
+    trade_license: '', tin_number: '', payment_terms: '',
   })
 
   const { data, isLoading } = useQuery({
@@ -79,6 +80,21 @@ export default function VendorsPage() {
               <label className="block text-sm font-medium text-gray-700 mb-1">Division</label>
               <input type="text" value={formData.division} onChange={(e) => setFormData({ ...formData, division: e.target.value })}
                 className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Trade License</label>
+              <input type="text" value={formData.trade_license} onChange={(e) => setFormData({ ...formData, trade_license: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">TIN Number</label>
+              <input type="text" value={formData.tin_number} onChange={(e) => setFormData({ ...formData, tin_number: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Payment Terms</label>
+              <input type="text" value={formData.payment_terms} onChange={(e) => setFormData({ ...formData, payment_terms: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="e.g. Net 30" />
             </div>
             <div className="md:col-span-3">
               <label className="block text-sm font-medium text-gray-700 mb-1">Address</label>

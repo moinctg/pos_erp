@@ -37,7 +37,12 @@ class Settings(BaseSettings):
     AI_SERVICE_URL: str = "http://localhost:8001"
     AI_ENABLED: bool = True
 
-    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://localhost:3001"]
+    CORS_ORIGINS: list[str] = [
+        "http://localhost:3000",
+        "http://localhost:3001",
+        "http://localhost",
+        "http://127.0.0.1",
+    ]
 
     SENTRY_DSN: Optional[str] = None
     SENTRY_ENVIRONMENT: str = "development"

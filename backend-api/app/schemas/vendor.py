@@ -23,6 +23,10 @@ class VendorUpdate(BaseModel):
     phone: Optional[str] = None
     email: Optional[str] = None
     address: Optional[str] = None
+    city: Optional[str] = None
+    division: Optional[str] = None
+    trade_license: Optional[str] = None
+    tin_number: Optional[str] = None
     payment_terms: Optional[str] = None
 
 
@@ -36,6 +40,9 @@ class VendorResponse(BaseModel):
     address: Optional[str]
     city: Optional[str]
     division: Optional[str]
+    trade_license: Optional[str]
+    tin_number: Optional[str]
+    payment_terms: Optional[str]
     due_balance: float
     total_purchases: float
     delivery_rating: float

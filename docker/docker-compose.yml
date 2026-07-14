@@ -8,10 +8,16 @@ services:
       POSTGRES_DB: pos_erp
       POSTGRES_USER: pos_erp_user
       POSTGRES_PASSWORD: pos_erp_pass
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pos_erp_user -d pos_erp"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     restart: unless-stopped
 
   redis:
@@ -51,23 +57,26 @@ services:
   backend-api:
     build:
       context: ../backend-api
-      dockerfile: ../docker/Dockerfile.backend
+      dockerfile: Dockerfile
     container_name: pos_erp_api
     environment:
       DATABASE_URL: postgresql+asyncpg://pos_erp_user:pos_erp_pass@postgres:5432/pos_erp
       REDIS_URL: redis://redis:6379/0
       SECRET_KEY: ${SECRET_KEY:-change-this-secret-key}
+      CORS_ORIGINS: '["http://localhost:3000","http://localhost:3001","http://localhost","http://127.0.0.1"]'
     ports:
       - "8000:8000"
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend-admin:
     build:
       context: ../frontend-admin
-      dockerfile: ../docker/Dockerfile.frontend
+      dockerfile: Dockerfile
     container_name: pos_erp_frontend
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1

@@ -10,7 +10,7 @@ import FlashSale from '@/components/FlashSale'
 import CategoryGrid from '@/components/CategoryGrid'
 import Footer from '@/components/Footer'
 import ProductCard from '@/components/ProductCard'
-import { Search, ShoppingBag, Star, Shield, Truck, Gift, Percent, Users } from 'lucide-react'
+import { Search, ShoppingBag, Star, Shield, Truck, Gift, Percent, Users, ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
 import Link from 'next/link'
 
@@ -69,13 +69,13 @@ export default function HomePage() {
         {/* Feature Strip */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-4">
           {[
-            { icon: Truck, label: 'Free Delivery', sub: 'Over ৳1,000' },
-            { icon: Star, label: 'Member Price', sub: 'Exclusive savings' },
-            { icon: Gift, label: 'Cashback', sub: 'On every order' },
-            { icon: Shield, label: '100% Fresh', sub: 'Quality guaranteed' },
+            { icon: Truck, label: 'Druta Delivery', sub: '৳1,000+ অর্ডারে ফ্রি' },
+            { icon: Star, label: 'Sadasyo Mulyo', sub: 'বিশেষ সাশ্রয়ী মূল্য' },
+            { icon: Gift, label: 'Cashback', sub: 'প্রতিটি অর্ডারে' },
+            { icon: Shield, label: 'Uttar Maner Nischinta', sub: '১০০% টেস্টেড প্রোডাক্ট' },
           ].map(({ icon: Icon, label, sub }) => (
             <div key={label} className="bg-white rounded-xl border p-3 flex items-center gap-3">
-              <div className="p-2 bg-blue-50 rounded-lg"><Icon className="w-5 h-5 text-blue-600" /></div>
+              <div className="p-2 bg-green-50 rounded-lg"><Icon className="w-5 h-5 text-green-600" /></div>
               <div><p className="text-sm font-medium text-gray-900">{label}</p><p className="text-[10px] text-gray-400">{sub}</p></div>
             </div>
           ))}
@@ -94,19 +94,19 @@ export default function HomePage() {
         <FlashSale />
 
         {/* Member Exclusive Section */}
-        <section className="bg-gradient-to-r from-blue-600 to-indigo-700 rounded-2xl p-5 md:p-8 text-white">
+        <section className="bg-gradient-to-r from-green-600 to-emerald-700 rounded-2xl p-5 md:p-8 text-white">
           <div className="flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="w-14 h-14 bg-white/20 rounded-xl flex items-center justify-center text-2xl"><Users className="w-7 h-7" /></div>
               <div>
-                <h2 className="text-xl font-bold">Become a Member</h2>
-                <p className="text-sm text-blue-200">Get exclusive pricing, earn cashback &amp; profit sharing</p>
+                <h2 className="text-xl font-bold">সদস্যতা নিন</h2>
+                <p className="text-sm text-green-200">{"বিশেষ মূল্য, ক্যাশব্যাক এবং প্রফিট শেয়ারিং Праাপ্ত করুন"}</p>
               </div>
             </div>
             <div className="flex gap-3">
-              <div className="text-center px-4"><p className="text-2xl font-bold">30%</p><p className="text-[10px] text-blue-200">Avg. Savings</p></div>
-              <div className="text-center px-4"><p className="text-2xl font-bold">2%</p><p className="text-[10px] text-blue-200">Cashback</p></div>
-              <div className="text-center px-4"><p className="text-2xl font-bold">5%</p><p className="text-[10px] text-blue-200">Profit Share</p></div>
+              <div className="text-center px-4"><p className="text-2xl font-bold">30%</p><p className="text-[10px] text-green-200">Avg. Savings</p></div>
+              <div className="text-center px-4"><p className="text-2xl font-bold">2%</p><p className="text-[10px] text-green-200">Cashback</p></div>
+              <div className="text-center px-4"><p className="text-2xl font-bold">5%</p><p className="text-[10px] text-green-200">Profit Share</p></div>
             </div>
           </div>
         </section>
@@ -180,6 +180,34 @@ export default function HomePage() {
               {filtered.map(p => <ProductCard key={p.id} product={p} />)}
             </div>
           )}
+        </section>
+
+        {/* Trust Badges */}
+        <section className="bg-white rounded-2xl border p-6 md:p-10">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-center">
+            <div>
+              <div className="w-12 h-12 bg-green-50 rounded-full flex items-center justify-center mx-auto mb-3"><Shield className="w-6 h-6 text-green-600" /></div>
+              <h3 className="text-sm font-semibold text-gray-900">SSLCommerz Secure</h3>
+              <p className="text-xs text-gray-500 mt-1">Safe payments via bKash, Nagad, Cards</p>
+            </div>
+            <div>
+              <div className="w-12 h-12 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-3"><Truck className="w-6 h-6 text-blue-600" /></div>
+              <h3 className="text-sm font-semibold text-gray-900">Home Delivery</h3>
+              <p className="text-xs text-gray-500 mt-1">Same-day delivery in Chittagong</p>
+            </div>
+            <div>
+              <div className="w-12 h-12 bg-purple-50 rounded-full flex items-center justify-center mx-auto mb-3"><Star className="w-6 h-6 text-purple-600" /></div>
+              <h3 className="text-sm font-semibold text-gray-900">Member Pricing</h3>
+              <p className="text-xs text-gray-500 mt-1">Best prices for members + cashback</p>
+            </div>
+          </div>
+        </section>
+
+        {/* Compare / More */}
+        <section className="bg-gray-100 rounded-2xl border border-dashed p-6 md:p-10 text-center">
+          <h2 className="text-lg font-bold text-gray-900 mb-2">Compare Products</h2>
+          <p className="text-sm text-gray-500 mb-4">Browse, add products to compare and find the best deal.</p>
+          <Link href="/compare" className="btn-primary inline-flex items-center gap-2">Go to Compare <ChevronRight className="w-4 h-4" /></Link>
         </section>
       </main>
 

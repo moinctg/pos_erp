@@ -44,9 +44,8 @@ export default function LoginPage() {
               <User className="w-8 h-8 text-blue-600" />
             </div>
             <h1 className="text-xl font-bold text-gray-900">Member Login</h1>
-            <p className="text-sm text-gray-500 mt-1">Sign in to access member pricing &amp; orders</p>
+            <p className="text-sm text-gray-500 mt-1">Sign in to access member pricing & orders</p>
           </div>
-
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1.5">Phone Number</label>
@@ -72,10 +71,14 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <p className="text-xs text-gray-400 text-center mt-6">
+          <p className="text-xs text-gray-400 text-center mt-4">
+            Wrong account type?{' '}
+            <Link href="/customer/login" className="text-green-600 hover:underline">Customer login</Link>
+          </p>
+
+          <p className="text-xs text-gray-400 text-center mt-2">
             Not a member yet?{' '}
-            <Link href="/contact" className="text-blue-600 hover:underline">Contact the cooperative office</Link>
-            {' '}to register.
+            <Link href="/register" className="text-blue-600 hover:underline">Register as member</Link>
           </p>
         </div>
       </div>

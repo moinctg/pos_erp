@@ -1,18 +1,78 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, text, desc
+from sqlalchemy import select, func, text, desc, or_
+from sqlalchemy.orm import selectinload
 from datetime import datetime, timezone
+from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.api.endpoints.orders import get_current_member
 from app.models.ecommerce import Wishlist, ProductReview
-from app.models.product import Product
+from app.models.product import Product, Category
 from app.models.member import Member
-from app.models.order import Order, OrderItem
+from app.models.order import Order, OrderItem, OrderType
 from app.models.user import User
 
 router = APIRouter(prefix="/ecommerce", tags=["eCommerce"])
+
+
+@router.get("/products", response_model=list[dict])
+async def list_products(
+    page: int = Query(1, ge=1),
+    size: int = Query(50, ge=1, le=100),
+    search: str = Query(None),
+    category_id: str = Query(None),
+    db: AsyncSession = Depends(get_db),
+):
+    query = select(Product).options(selectinload(Product.category))
+
+    if search:
+        query = query.where(
+            or_(
+                Product.name.ilike(f"%{search}%"),
+                Product.sku.ilike(f"%{search}%"),
+            )
+        )
+    if category_id:
+        query = query.where(Product.category_id == category_id)
+
+    total = (await db.execute(select(func.count(Product.id)).where(query.whereclause if query.whereclause else True))).scalar()
+    query = query.order_by(Product.created_at.desc()).offset((page - 1) * size).limit(size)
+    result = await db.execute(query)
+    products = result.scalars().all()
+
+    from app.schemas.product import ProductListResponse
+    return ProductListResponse(items=products, total=total or 0, page=page, size=size).model_dump()
+
+
+@router.get("/categories", response_model=list[dict])
+async def list_categories(db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Category).order_by(Category.sort_order))
+    categories = result.scalars().all()
+    return [{"id": str(c.id), "name": c.name, "slug": c.slug} for c in categories]
+
+
+@router.get("/products/{product_id}", response_model=dict)
+async def get_product(product_id: str, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Product).where(Product.id == product_id))
+    product = result.scalar_one_or_none()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return {
+        "id": str(product.id),
+        "sku": product.sku,
+        "barcode": product.barcode,
+        "name": product.name,
+        "description": product.description,
+        "selling_price": product.selling_price,
+        "member_price": product.member_price,
+        "wholesale_price": product.wholesale_price,
+        "purchase_price": product.purchase_price,
+        "is_active": product.is_active,
+        "image_url": product.image_url,
+        "category_id": str(product.category_id) if product.category_id else None,
+    }
 
 
 @router.get("/wishlist")
@@ -468,3 +528,79 @@ async def member_recommendations(
         }
         for p in products
     ]
+
+
+class EcommerceOrderCreate(BaseModel):
+    items: list[dict]
+    customer_name: str | None = None
+    customer_phone: str | None = None
+    delivery_method: str = "pickup"
+    delivery_address: str | None = None
+    notes: str | None = None
+
+
+@router.post("/checkout", status_code=201)
+async def ecommerce_checkout(
+    data: EcommerceOrderCreate,
+    db: AsyncSession = Depends(get_db),
+):
+    from app.models.order import Order, OrderItem, OrderStatus, PaymentMethod, PaymentStatus
+    import random, string
+
+    async def gen_order_num():
+        return "EC" + "".join(random.choices(string.digits, k=8))
+
+    order = Order(
+        order_number=await gen_order_num(),
+        order_type=OrderType.ONLINE,
+        customer_name=data.customer_name,
+        customer_phone=data.customer_phone,
+        customer_address=data.delivery_address if data.delivery_method == "delivery" else None,
+        delivery_charge=0.0,
+        payment_method=PaymentMethod.CASH,
+        payment_status=PaymentStatus.PENDING,
+        status=OrderStatus.PENDING,
+    )
+
+    subtotal = 0.0
+    items_list = []
+
+    for item_data in data.items:
+        result = await db.execute(select(Product).where(Product.id == item_data.product_id))
+        product = result.scalar_one_or_none()
+        if not product:
+            raise HTTPException(status_code=404, detail=f"Product {item_data.product_id} not found")
+
+        total_price = product.selling_price * item_data.quantity
+
+        order_item = OrderItem(
+            product_id=product.id,
+            product_name=product.name,
+            sku=product.sku,
+            barcode=product.barcode,
+            quantity=item_data.quantity,
+            unit_price=product.selling_price,
+            total_price=total_price,
+        )
+        items_list.append(order_item)
+        subtotal += total_price
+
+    order.items = items_list
+    order.subtotal = subtotal
+    order.total_amount = subtotal
+
+    if data.delivery_method == "delivery":
+        if subtotal < 1000:
+            order.delivery_charge = 50 if subtotal < 500 else subtotal * 0.05
+        order.total_amount = subtotal + order.delivery_charge
+
+    db.add(order)
+    await db.flush()
+    await db.refresh(order)
+
+    return {
+        "id": str(order.id),
+        "order_number": order.order_number,
+        "total_amount": order.total_amount,
+        "status": order.status.value,
+    }

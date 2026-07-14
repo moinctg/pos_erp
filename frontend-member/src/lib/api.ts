@@ -9,7 +9,9 @@ const api = axios.create({
 
 api.interceptors.request.use((config) => {
   if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('member_token')
+    const memberToken = localStorage.getItem('member_token')
+    const customerToken = localStorage.getItem('customer_token')
+    const token = memberToken || customerToken
     if (token) config.headers.Authorization = `Bearer ${token}`
   }
   return config
@@ -19,20 +21,22 @@ export default api
 
 export const storeAPI = {
   products: {
-    list: (params?: any) => api.get('/products/', { params }),
-    get: (id: string) => api.get(`/products/${id}`),
-    categories: () => api.get('/products/categories'),
+    list: (params?: any) => api.get('/ecommerce/products', { params }),
+    get: (id: string) => api.get(`/ecommerce/products/${id}`),
+    categories: () => api.get('/ecommerce/categories'),
     related: (id: string) => api.get(`/ecommerce/products/${id}/related`),
     reviews: (id: string) => api.get(`/ecommerce/reviews/${id}`),
   },
   cart: {
-    checkout: (data: any) => api.post('/orders/', data),
+    checkout: (data: any) => api.post('/ecommerce/checkout', data),
     validateCoupon: (code: string, total: number) =>
       api.get('/coupons/validate', { params: { code, cart_total: total } }),
   },
   orders: {
     list: (params?: any) => api.get('/orders/', { params }),
     get: (id: string) => api.get(`/orders/${id}`),
+    track: (orderNumber: string, phone: string) =>
+      api.get(`/orders/track`, { params: { order_number: orderNumber, phone } }),
   },
   members: {
     login: (phone: string, membershipNumber: string) =>
@@ -42,6 +46,14 @@ export const storeAPI = {
     updateProfile: (data: any) => api.put('/members/me', data),
     obligation: (memberId: string, year?: number, month?: number) =>
       api.get(`/members/monthly-obligation/check/${memberId}`, { params: { year, month } }),
+  },
+  customers: {
+    register: (data: any) => api.post('/auth/register', { ...data, role: 'customer' }),
+    login: (username: string, password: string) =>
+      api.post('/auth/login', { username, password }),
+    refresh: (refreshToken: string) =>
+      api.post('/auth/refresh', { refresh_token: refreshToken }),
+    me: () => api.get('/auth/me'),
   },
   wishlist: {
     list: () => api.get('/ecommerce/my/wishlist'),

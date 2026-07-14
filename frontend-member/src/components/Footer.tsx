@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { Facebook, Twitter, Youtube, Instagram, Mail, Phone, MapPin, ChevronRight } from 'lucide-react'
+import { Facebook, Twitter, Youtube, Instagram, Mail, Phone, MapPin, ChevronRight, MessageCircle } from 'lucide-react'
 
 export default function Footer() {
   return (
@@ -12,16 +12,15 @@ export default function Footer() {
           {/* Brand */}
           <div>
             <div className="flex items-center gap-2 mb-4">
-              <div className="w-9 h-9 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold">P</div>
-              <span className="text-xl font-bold text-white">POS Store</span>
+              <div className="w-9 h-9 bg-green-600 rounded-lg flex items-center justify-center text-white font-bold">B</div>
+              <span className="text-xl font-bold text-white">Barakah Cloud Mart</span>
             </div>
             <p className="text-sm text-gray-400 leading-relaxed mb-4">
-              Bangladesh&apos;s leading cooperative super shop. Member-exclusive pricing, fresh groceries, 
-              electronics, household essentials — delivered to your doorstep.
+              {"Barakah Consumers Cloud Mart — ন্যায্য মূল্যে উন্নত পণ্য, ক্রয় করে হোন ধন্য। উন্নত মানের নিশ্চয়তা, ন্যায্য মূল্যে সেরা পণ্য, দ্রুত ডেলিভারি, বিশ্বস্ত কেনাকাটার নির্ভরযোগ্য ঠিকানা।"}
             </p>
             <div className="flex gap-3">
               {[Facebook, Twitter, Youtube, Instagram].map((Icon, i) => (
-                <a key={i} href="#" className="w-9 h-9 bg-gray-800 rounded-lg flex items-center justify-center hover:bg-blue-600 transition">
+                <a key={i} href="#" className="w-9 h-9 bg-gray-800 rounded-lg flex items-center justify-center hover:bg-green-600 transition">
                   <Icon className="w-4 h-4" />
                 </a>
               ))}
@@ -58,23 +57,27 @@ export default function Footer() {
             <h3 className="text-white font-semibold mb-4 text-sm uppercase tracking-wide">Contact Us</h3>
             <div className="space-y-4">
               <div className="flex items-start gap-3">
-                <MapPin className="w-4 h-4 mt-0.5 text-blue-400 shrink-0" />
-                <p className="text-sm text-gray-400">123 Main Street, Gulshan-1, Dhaka 1212, Bangladesh</p>
+                <MapPin className="w-4 h-4 mt-0.5 text-green-400 shrink-0" />
+                <p className="text-sm text-gray-400">{"প্যারেড ময়দান পূর্ব পাশে, টাকশাহ মিয়া জামে মসজিদ সংলগ্ন, চকবাজার, চট্টগ্রাম"}</p>
               </div>
               <div className="flex items-center gap-3">
-                <Phone className="w-4 h-4 text-blue-400 shrink-0" />
-                <p className="text-sm text-gray-400">+880-2-1234567, +880-1700-000000</p>
+                <MessageCircle className="w-4 h-4 text-green-400 shrink-0" />
+                <a href="https://wa.me/8801894657403" className="text-sm text-gray-400 hover:text-white">WhatsApp: 01894657403</a>
               </div>
               <div className="flex items-center gap-3">
-                <Mail className="w-4 h-4 text-blue-400 shrink-0" />
-                <p className="text-sm text-gray-400">support@posstore.com</p>
+                <Mail className="w-4 h-4 text-green-400 shrink-0" />
+                <a href="mailto:info@barakahcloudmart.com" className="text-sm text-gray-400 hover:text-white">info@barakahcloudmart.com</a>
+              </div>
+              <div className="flex items-center gap-3">
+                <Phone className="w-4 h-4 text-green-400 shrink-0" />
+                <a href="tel:+8801894657403" className="text-sm text-gray-400 hover:text-white">+880 1894-657403</a>
               </div>
               <div className="mt-4">
                 <p className="text-xs text-gray-500 mb-2">We Accept</p>
                 <div className="flex gap-2 text-2xl">
-                  <span title="bKash">💳</span>
-                  <span title="Nagad">📱</span>
-                  <span title="Rocket">🚀</span>
+                  <span title="SSLCommerz">💳</span>
+                  <span title="bKash">📱</span>
+                  <span title="Nagad">💳</span>
                   <span title="Cash on Delivery">💵</span>
                 </div>
               </div>
@@ -86,7 +89,7 @@ export default function Footer() {
       {/* Bottom Bar */}
       <div className="border-t border-gray-800">
         <div className="max-w-7xl mx-auto px-4 py-4 flex flex-col md:flex-row items-center justify-between gap-2 text-xs text-gray-500">
-          <p>© {new Date().getFullYear()} POS Cooperative Society Ltd. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} Barakah Consumers Cloud Mart. All rights reserved.</p>
           <div className="flex gap-4">
             <Link href="#" className="hover:text-white">Privacy</Link>
             <Link href="#" className="hover:text-white">Terms</Link>

@@ -130,7 +130,7 @@ export default function ReportsPage() {
             <Card>
               <div className="p-4 border-b font-semibold text-sm">Daily Sales (Last 30 Days)</div>
               <div className="overflow-x-auto max-h-64 overflow-y-auto">
-                <table className="w-full text-sm">
+                <table className="data-table">
                   <thead><tr className="bg-gray-50">
                     <th className="text-left px-4 py-2 text-xs text-gray-500">Date</th>
                     <th className="text-right px-4 py-2 text-xs text-gray-500">Orders</th>
@@ -152,7 +152,7 @@ export default function ReportsPage() {
             <Card>
               <div className="p-4 border-b font-semibold text-sm">By Payment Method</div>
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="data-table">
                   <thead><tr className="bg-gray-50">
                     <th className="text-left px-4 py-2 text-xs text-gray-500">Method</th>
                     <th className="text-right px-4 py-2 text-xs text-gray-500">Count</th>
@@ -181,7 +181,7 @@ export default function ReportsPage() {
               <TrendingUp className="w-4 h-4 text-blue-600" /> Top Selling Products
             </div>
             <div className="overflow-x-auto max-h-96 overflow-y-auto">
-              <table className="w-full text-sm">
+              <table className="data-table">
                 <thead><tr className="bg-gray-50">
                   <th className="text-left px-4 py-2 text-xs text-gray-500">#</th>
                   <th className="text-left px-4 py-2 text-xs text-gray-500">Name</th>
@@ -210,7 +210,7 @@ export default function ReportsPage() {
               <Package className="w-4 h-4 text-green-600" /> Products by Category
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="data-table">
                 <thead><tr className="bg-gray-50">
                   <th className="text-left px-4 py-2 text-xs text-gray-500">Category</th>
                   <th className="text-right px-4 py-2 text-xs text-gray-500">Products</th>
@@ -267,7 +267,7 @@ export default function ReportsPage() {
               <Users className="w-4 h-4 text-purple-600" /> Top Members by Purchase
             </div>
             <div className="overflow-x-auto max-h-80 overflow-y-auto">
-              <table className="w-full text-sm">
+              <table className="data-table">
                 <thead><tr className="bg-gray-50">
                   <th className="text-left px-4 py-2 text-xs text-gray-500">#</th>
                   <th className="text-left px-4 py-2 text-xs text-gray-500">Name</th>

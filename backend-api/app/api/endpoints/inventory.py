@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import random, string
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_permission
 from app.models.inventory import Warehouse, Inventory, StockMovement, Batch, MovementType
 from app.models.product import Product
 from app.models.user import User
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/inventory", tags=["Inventory"])
 @router.get("/warehouses", response_model=list[WarehouseResponse])
 async def list_warehouses(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:read")),
 ):
     result = await db.execute(select(Warehouse).order_by(Warehouse.name))
     return result.scalars().all()
@@ -36,7 +36,7 @@ async def list_warehouses(
 async def create_warehouse(
     data: WarehouseCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:write")),
 ):
     existing = await db.execute(select(Warehouse).where(
         (Warehouse.code == data.code) | (Warehouse.name == data.name)
@@ -56,7 +56,7 @@ async def update_warehouse(
     warehouse_id: str,
     data: WarehouseUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:write")),
 ):
     result = await db.execute(select(Warehouse).where(Warehouse.id == warehouse_id))
     warehouse = result.scalar_one_or_none()
@@ -77,7 +77,7 @@ async def list_inventory(
     low_stock: bool = Query(False),
     search: str = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:read")),
 ):
     query = text("""
         SELECT i.id, i.product_id, p.name as product_name, p.sku as product_sku,
@@ -123,7 +123,7 @@ async def list_inventory(
 async def get_product_stock(
     product_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:read")),
 ):
     result = await db.execute(
         text("""
@@ -160,7 +160,7 @@ async def get_product_stock(
 async def stock_in(
     data: StockInRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:write")),
 ):
     product = await db.execute(select(Product).where(Product.id == data.product_id))
     if not product.scalar_one_or_none():
@@ -222,7 +222,7 @@ async def stock_in(
 async def stock_out(
     data: StockOutRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:write")),
 ):
     inventory = await db.execute(
         select(Inventory).where(
@@ -257,7 +257,7 @@ async def stock_out(
 async def transfer_stock(
     data: StockTransferRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:write")),
 ):
     from_inv = await db.execute(
         select(Inventory).where(
@@ -322,7 +322,7 @@ async def transfer_stock(
 async def adjust_stock(
     data: StockAdjustmentRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:write")),
 ):
     inventory = await db.execute(
         select(Inventory).where(
@@ -357,7 +357,7 @@ async def adjust_stock(
 async def update_reorder_level(
     data: ReorderLevelUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:write")),
 ):
     inventory = await db.execute(
         select(Inventory).where(
@@ -384,7 +384,7 @@ async def list_movements(
     movement_type: str = Query(None),
     limit: int = Query(50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:read")),
 ):
     query = text("""
         SELECT sm.id, sm.product_id, p.name as product_name,
@@ -431,7 +431,7 @@ async def list_batches(
     product_id: str = Query(None),
     expiring_soon: bool = Query(False),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:read")),
 ):
     query = text("""
         SELECT b.id, b.product_id, p.name as product_name,
@@ -474,7 +474,7 @@ async def list_batches(
 async def create_batch(
     data: BatchCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:write")),
 ):
     product = await db.execute(select(Product).where(Product.id == data.product_id))
     if not product.scalar_one_or_none():
@@ -507,7 +507,7 @@ async def create_batch(
 @router.get("/low-stock-alerts")
 async def low_stock_alerts(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:read")),
 ):
     result = await db.execute(
         text("""
@@ -559,7 +559,7 @@ async def low_stock_alerts(
 @router.get("/abc-analysis")
 async def abc_analysis(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:read")),
 ):
     result = await db.execute(
         text("""
@@ -624,7 +624,7 @@ async def abc_analysis(
 async def physical_count(
     warehouse_id: str = Query(...),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:write")),
 ):
     result = await db.execute(
         text("""
@@ -663,7 +663,7 @@ async def physical_count_adjust(
     physical_quantity: float = Query(...),
     reason: str = Query("Physical count adjustment"),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:write")),
 ):
     result = await db.execute(select(Inventory).where(Inventory.id == inventory_id))
     inv = result.scalar_one_or_none()
@@ -699,7 +699,7 @@ async def physical_count_adjust(
 async def expiry_alerts(
     days: int = Query(30, ge=1, le=365),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:read")),
 ):
     from datetime import date, timedelta
     cutoff = date.today() + timedelta(days=days)
@@ -745,7 +745,7 @@ async def expiry_alerts(
 @router.get("/auto-reorder-suggestions")
 async def auto_reorder_suggestions(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("inventory:read")),
 ):
     result = await db.execute(
         text("""

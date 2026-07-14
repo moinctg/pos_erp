@@ -25,6 +25,15 @@ export function clearMemberSession() {
   localStorage.removeItem('member_data')
 }
 
+export function getCustomerToken(): string | null {
+  if (typeof window === 'undefined') return null
+  return localStorage.getItem('customer_token')
+}
+
+export function setCustomerToken(token: string) {
+  localStorage.setItem('customer_token', token)
+}
+
 export function getMemberData(): any {
   if (typeof window === 'undefined') return null
   try { return JSON.parse(localStorage.getItem('member_data') || '{}') } catch { return null }

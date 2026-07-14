@@ -30,26 +30,33 @@ async def get_current_user(
 ROLE_PERMISSIONS = {
     "admin": ["*"],
     "manager": [
-        "product:create", "product:read", "product:update", "product:import",
-        "category:create", "category:read", "category:update", "category:import",
-        "inventory:*", "order:*", "purchase:*", "vendor:*", "report:*",
+        "product:*", "category:*", "inventory:*", "order:*", "purchase:*",
+        "vendor:*", "report:*", "accounting:*", "pos:*", "member:*",
+        "delivery:*", "company:*", "currency:*", "coupon:*", "budget:*",
+        "tracking:*", "payment:*", "marketing:*", "dashboard:*", "setting:*",
+        "subscription:*", "insight:*", "ecommerce:*", "edi:*", "crm:*",
     ],
     "inventory": [
         "product:read", "product:create", "product:update", "product:import",
-        "category:read", "category:import",
-        "inventory:*",
+        "category:read", "category:create", "category:update", "category:import",
+        "inventory:*", "vendor:read", "purchase:read", "order:read",
     ],
     "accountant": [
-        "product:read", "category:read",
-        "accounting:*", "report:*",
+        "product:read", "category:read", "vendor:read",
+        "accounting:*", "report:*", "purchase:read", "order:read",
+        "currency:read", "company:read", "budget:*", "payment:read",
     ],
     "cashier": [
-        "product:read", "category:read",
-        "pos:*", "order:create", "order:read",
+        "product:read", "category:read", "member:read",
+        "pos:*", "order:create", "order:read", "payment:create", "payment:read",
     ],
     "delivery": [
         "product:read", "category:read",
-        "delivery:*", "order:read",
+        "delivery:*", "order:read", "member:read",
+    ],
+    "member": [
+        "product:read", "category:read",
+        "pos:read", "pos:write", "order:read", "member:read",
     ],
 }
 

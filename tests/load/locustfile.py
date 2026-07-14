@@ -41,7 +41,7 @@ class AdminApiUser(HttpUser):
 
     def on_start(self):
         resp = self.client.post("/api/v1/auth/login", json={
-            "username": "admin", "password": "admin123"
+            "username": "admin", "password": "Admin@123"
         }, name="Admin Login")
         if resp.ok:
             self.token = resp.json().get("access_token", "")

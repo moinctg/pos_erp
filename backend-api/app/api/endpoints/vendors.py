@@ -5,7 +5,7 @@ from uuid import uuid4
 import random, string
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_permission
 from app.models.vendor import Vendor
 from app.models.user import User
 from app.schemas.vendor import VendorCreate, VendorUpdate, VendorResponse, VendorListResponse
@@ -23,7 +23,7 @@ async def list_vendors(
     size: int = Query(20, ge=1, le=100),
     search: str = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("vendor:read")),
 ):
     query = select(Vendor)
     if search:
@@ -47,7 +47,7 @@ async def list_vendors(
 async def get_vendor(
     vendor_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("vendor:read")),
 ):
     result = await db.execute(select(Vendor).where(Vendor.id == vendor_id))
     vendor = result.scalar_one_or_none()
@@ -60,7 +60,7 @@ async def get_vendor(
 async def create_vendor(
     data: VendorCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("vendor:write")),
 ):
     existing = await db.execute(select(Vendor).where(Vendor.phone == data.phone))
     if existing.scalar_one_or_none():
@@ -78,7 +78,7 @@ async def update_vendor(
     vendor_id: str,
     data: VendorUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("vendor:write")),
 ):
     result = await db.execute(select(Vendor).where(Vendor.id == vendor_id))
     vendor = result.scalar_one_or_none()
@@ -96,7 +96,7 @@ async def update_vendor(
 @router.get("/scorecard")
 async def vendor_scorecard(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("vendor:read")),
 ):
     from datetime import datetime, timezone, timedelta
     result = await db.execute(select(Vendor))

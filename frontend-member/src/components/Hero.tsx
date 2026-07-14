@@ -22,17 +22,17 @@ export default function Hero() {
   }, [])
 
   return (
-    <div ref={heroRef} className="relative min-h-[90vh] flex items-center overflow-hidden bg-gradient-to-br from-primary-900 via-primary-800 to-accent-900">
+    <div ref={heroRef} className="relative min-h-[90vh] flex items-center overflow-hidden bg-gradient-to-br from-green-900 via-green-800 to-emerald-900">
       {/* Animated background grid */}
       <div className="absolute inset-0 bg-grid opacity-20" />
 
       {/* Gradient orbs */}
       <div
-        className="absolute w-[600px] h-[600px] rounded-full bg-primary-400/20 blur-3xl transition-all duration-1000"
+        className="absolute w-[600px] h-[600px] rounded-full bg-green-400/20 blur-3xl transition-all duration-1000"
         style={{ left: `${mousePos.x * 30}%`, top: `${mousePos.y * 30}%` }}
       />
       <div
-        className="absolute w-[400px] h-[400px] rounded-full bg-accent-400/15 blur-3xl transition-all duration-1000"
+        className="absolute w-[400px] h-[400px] rounded-full bg-emerald-400/15 blur-3xl transition-all duration-1000"
         style={{ right: `${(1 - mousePos.x) * 20}%`, bottom: `${(1 - mousePos.y) * 20}%` }}
       />
 
@@ -46,7 +46,7 @@ export default function Hero() {
           <div className={`space-y-8 transition-all duration-1000 ${isVisible ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-10'}`}>
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/10 border border-white/10 text-white/80 text-sm font-medium animate-fade-in-down">
               <Sparkles className="w-4 h-4 text-yellow-400" />
-              <span>Member-Owned Cooperative Society</span>
+              <span>বারাকাহ কনজ্যুমার্স ক্লাউড মার্ট</span>
             </div>
 
             <h1 className="text-4xl md:text-6xl lg:text-7xl font-bold text-white leading-tight">
@@ -56,32 +56,31 @@ export default function Hero() {
             </h1>
 
             <p className="text-lg md:text-xl text-white/70 max-w-lg leading-relaxed text-balance">
-              Shop smarter with member-exclusive prices, earn loyalty points,
-              and enjoy free delivery — all while strengthening your community.
+              বারাকাহ কনজ্যুমার্স ক্লাউড মার্ট থেকে উন্নত মুল্যে উন্নত পণ্য ক্রয় করুন। বারাকাহ আপনাকে ন্যায়্য মূল্যে উন্নত মানের, নিশ্চয়তা, ডেলিভারি এবং সেরা পণ্য সরবরাহ করে।
             </p>
 
             <div className="flex flex-wrap gap-4">
               <Link href="/register" className="btn-primary text-base px-8 py-3 group">
-                Join Now
+                সদস্যতা নিন
                 <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
               </Link>
-              <Link href="/" className="btn-secondary border-white/30 text-white hover:bg-white hover:text-primary-800 text-base px-8 py-3">
-                Start Shopping
+              <Link href="/" className="btn-secondary border-white/30 text-white hover:bg-white hover:text-green-800 text-base px-8 py-3">
+                এখনই কেনাকাটা শুরু করুন
               </Link>
             </div>
 
             <div className="flex items-center gap-8 text-white/60 text-sm">
               <div className="flex items-center gap-2">
                 <Star className="w-4 h-4 text-yellow-400 fill-yellow-400" />
-                <span>500+ Members</span>
+                <span>উন্নত পণ্য</span>
               </div>
               <div className="flex items-center gap-2">
-                <Zap className="w-4 h-4 text-primary-400" />
-                <span>Free Delivery</span>
+                <Zap className="w-4 h-4 text-green-400" />
+                <span>ফ্রি ডেলিভারি</span>
               </div>
               <div className="flex items-center gap-2">
-                <Shield className="w-4 h-4 text-green-400" />
-                <span>Quality Guaranteed</span>
+                <Shield className="w-4 h-4 text-emerald-400" />
+                <span>100% ফ্রেশ</span>
               </div>
             </div>
           </div>
@@ -93,34 +92,36 @@ export default function Hero() {
               <div className="glass rounded-3xl p-8 space-y-6 animate-float">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-primary-500 to-accent-500 flex items-center justify-center">
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-green-500 to-emerald-500 flex items-center justify-center">
                       <ShoppingCart className="w-6 h-6 text-white" />
                     </div>
                     <div>
-                      <p className="text-gray-900 font-semibold">Smart Cart</p>
-                      <p className="text-gray-500 text-sm">3 items</p>
+                      <p className="text-gray-900 font-semibold">বারাকাহ কার্ট</p>
+                      <p className="text-gray-500 text-sm">3 পণ্য</p>
                     </div>
                   </div>
-                  <span className="text-primary-600 font-bold text-lg">৳1,247</span>
+                  <span className="text-green-600 font-bold text-lg">৳1,247</span>
                 </div>
 
                 <div className="space-y-3">
-                  {[
-                    { name: 'Organic Rice - 5kg', price: '৳375', status: 'Member Price' },
-                    { name: 'Fresh Vegetables Pack', price: '৳180', status: 'In Stock' },
-                    { name: 'Cooking Oil - 2L', price: '৳692', status: 'Sale' },
-                  ].map((item, i) => (
-                    <div key={i} className="flex items-center justify-between p-3 rounded-xl bg-gray-50/50 hover:bg-gray-100/50 transition-colors">
-                      <div className="flex items-center gap-3">
-                        <div className="w-2 h-2 rounded-full bg-green-500" />
-                        <div>
-                          <p className="text-sm font-medium text-gray-900">{item.name}</p>
-                          <p className="text-xs text-gray-400">{item.status}</p>
+                  {
+                    [
+                      { name: 'জৈব চাল - 5kg', price: '৳375', status: 'সদস্য মূল্য' },
+                      { name: 'সবজি প্যাক', price: '৳180', status: 'স্টকে আছে' },
+                      { name: 'রান্নার তেল - 2L', price: '৳692', status: 'ডিসকাউন্ট' },
+                    ].map((item, i) => (
+                      <div key={i} className="flex items-center justify-between p-3 rounded-xl bg-gray-50/50 hover:bg-gray-100/50 transition-colors">
+                        <div className="flex items-center gap-3">
+                          <div className="w-2 h-2 rounded-full bg-green-500" />
+                          <div>
+                            <p className="text-sm font-medium text-gray-900">{item.name}</p>
+                            <p className="text-xs text-gray-400">{item.status}</p>
+                          </div>
                         </div>
+                        <span className="text-sm font-semibold text-gray-900">{item.price}</span>
                       </div>
-                      <span className="text-sm font-semibold text-gray-900">{item.price}</span>
-                    </div>
-                  ))}
+                    ))
+                  }
                 </div>
 
                 <button className="w-full btn-primary">
@@ -132,20 +133,20 @@ export default function Hero() {
               {/* Floating badges */}
               <div className="absolute -top-4 -right-4 glass rounded-2xl px-4 py-3 animate-float" style={{ animationDelay: '1s' }}>
                 <div className="flex items-center gap-2">
-                  <Truck className="w-5 h-5 text-primary-600" />
+                  <Truck className="w-5 h-5 text-green-600" />
                   <div>
-                    <p className="text-xs text-gray-400">Delivery</p>
-                    <p className="text-sm font-semibold text-gray-900">Free Today</p>
+                    <p className="text-xs text-gray-400">ডেলিভারি</p>
+                    <p className="text-sm font-semibold text-gray-900">আজই ফ্রি</p>
                   </div>
                 </div>
               </div>
 
               <div className="absolute -bottom-4 -left-4 glass rounded-2xl px-4 py-3 animate-float" style={{ animationDelay: '2s' }}>
                 <div className="flex items-center gap-2">
-                  <TrendingUp className="w-5 h-5 text-green-600" />
+                  <TrendingUp className="w-5 h-5 text-emerald-600" />
                   <div>
-                    <p className="text-xs text-gray-400">Member Savings</p>
-                    <p className="text-sm font-semibold text-gray-900">36% Off</p>
+                    <p className="text-xs text-gray-400">সদস্য সংরক্ষণ</p>
+                    <p className="text-sm font-semibold text-gray-900"></p>
                   </div>
                 </div>
               </div>
