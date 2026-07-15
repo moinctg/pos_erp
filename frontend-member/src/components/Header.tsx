@@ -60,15 +60,10 @@ export default function Header() {
               {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
 
-             {/* Logo */}
-             <Link href="/" className="flex items-center gap-2 shrink-0">
-           
-                <Image src="/logo.png" alt="Barakah Logo" width={639} height={306} className="h-6" />
-              
-             
-                
-              
-            </Link>
+{/* Logo */}
+              <Link href="/" className="flex items-center shrink-0">
+                <Image src="/logo.png" alt="Barakah Logo" width={639} height={306} className="h-40 w-auto" />
+              </Link>
 
             {/* Search Bar - Desktop */}
             <form onSubmit={handleSearch} className="hidden md:flex flex-1 max-w-2xl">

@@ -65,8 +65,13 @@ def require_permission(permission: str):
     async def check_permission(current_user: User = Depends(get_current_user)) -> User:
         role = current_user.role.value
         perms = ROLE_PERMISSIONS.get(role, [])
-        if "*" in perms or permission in perms:
+        if "*" in perms:
             return current_user
+        if permission in perms:
+            return current_user
+        for p in perms:
+            if p.endswith(":*") and permission.startswith(p[:-1]):
+                return current_user
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Role '{role}' does not have permission: {permission}",

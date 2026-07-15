@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, text
 from uuid import uuid4
 import random, string
 
@@ -91,6 +91,21 @@ async def update_vendor(
     await db.flush()
     await db.refresh(vendor)
     return vendor
+
+
+@router.delete("/{vendor_id}")
+async def delete_vendor(
+    vendor_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("vendor:delete")),
+):
+    result = await db.execute(select(Vendor).where(Vendor.id == vendor_id))
+    vendor = result.scalar_one_or_none()
+    if not vendor:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+    await db.delete(vendor)
+    await db.flush()
+    return {"message": "Vendor deleted"}
 
 
 @router.get("/scorecard")

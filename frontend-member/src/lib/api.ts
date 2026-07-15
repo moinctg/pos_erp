@@ -17,6 +17,16 @@ api.interceptors.request.use((config) => {
   return config
 })
 
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 500) {
+      console.error('Server error:', error.response?.data || error.message)
+    }
+    return Promise.reject(error)
+  }
+)
+
 export default api
 
 export const storeAPI = {

@@ -116,12 +116,14 @@ class ProductResponse(BaseModel):
     max_stock_level: int
     is_active: bool
     has_expiry: bool
-    image: Optional[str]
+    image: Optional[str] = None
     weight: Optional[float]
     weight_unit: Optional[str]
     created_at: datetime
     category: Optional[CategoryResponse] = None
     brand: Optional[BrandResponse] = None
+    unit_name: Optional[str] = None
+    current_stock: Optional[float] = 0
 
     model_config = {"from_attributes": True}
 

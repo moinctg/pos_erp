@@ -17,7 +17,7 @@ from app.models.user import User
 router = APIRouter(prefix="/ecommerce", tags=["eCommerce"])
 
 
-@router.get("/products", response_model=list[dict])
+@router.get("/products", response_model_exclude_unset=True)
 async def list_products(
     page: int = Query(1, ge=1),
     size: int = Query(50, ge=1, le=100),
@@ -25,25 +25,63 @@ async def list_products(
     category_id: str = Query(None),
     db: AsyncSession = Depends(get_db),
 ):
-    query = select(Product).options(selectinload(Product.category))
+    try:
+        query = select(Product)
 
-    if search:
-        query = query.where(
-            or_(
-                Product.name.ilike(f"%{search}%"),
-                Product.sku.ilike(f"%{search}%"),
+        if search:
+            query = query.where(
+                or_(
+                    Product.name.ilike(f"%{search}%"),
+                    Product.sku.ilike(f"%{search}%"),
+                )
             )
-        )
-    if category_id:
-        query = query.where(Product.category_id == category_id)
+        if category_id:
+            query = query.where(Product.category_id == category_id)
 
-    total = (await db.execute(select(func.count(Product.id)).where(query.whereclause if query.whereclause else True))).scalar()
-    query = query.order_by(Product.created_at.desc()).offset((page - 1) * size).limit(size)
-    result = await db.execute(query)
-    products = result.scalars().all()
+        # Count query
+        total = 0
+        try:
+            count_stmt = select(func.count(Product.id))
+            if query.whereclause is not None:
+                count_stmt = count_stmt.where(query.whereclause)
+            total_result = await db.execute(count_stmt)
+            total = total_result.scalar() or 0
+        except Exception:
+            total = 0
 
-    from app.schemas.product import ProductListResponse
-    return ProductListResponse(items=products, total=total or 0, page=page, size=size).model_dump()
+        # Get products
+        query = query.order_by(Product.created_at.desc()).offset((page - 1) * size).limit(size)
+        result = await db.execute(query)
+        products = result.scalars().all()
+
+        product_list = [
+            {
+                "id": str(p.id),
+                "sku": p.sku,
+                "barcode": p.barcode,
+                "name": p.name,
+                "description": p.description,
+                "selling_price": p.selling_price,
+                "member_price": p.member_price,
+                "wholesale_price": p.wholesale_price,
+                "purchase_price": p.purchase_price,
+                "is_active": p.is_active,
+                "image_url": p.image,
+                "category_id": str(p.category_id) if p.category_id else None,
+            }
+            for p in products
+        ]
+
+        return {
+            "items": product_list,
+            "total": total,
+            "page": page,
+            "size": size,
+        }
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Failed to load products: {str(e)}")
 
 
 @router.get("/categories", response_model=list[dict])
@@ -53,9 +91,9 @@ async def list_categories(db: AsyncSession = Depends(get_db)):
     return [{"id": str(c.id), "name": c.name, "slug": c.slug} for c in categories]
 
 
-@router.get("/products/{product_id}", response_model=dict)
+@router.get("/products/{product_id}")
 async def get_product(product_id: str, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Product).where(Product.id == product_id))
+    result = await db.execute(select(Product).options(selectinload(Product.category)))
     product = result.scalar_one_or_none()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
@@ -70,8 +108,9 @@ async def get_product(product_id: str, db: AsyncSession = Depends(get_db)):
         "wholesale_price": product.wholesale_price,
         "purchase_price": product.purchase_price,
         "is_active": product.is_active,
-        "image_url": product.image_url,
+        "image_url": product.image,
         "category_id": str(product.category_id) if product.category_id else None,
+        "category_name": product.category.name if product.category else None,
     }
 
 
@@ -84,7 +123,7 @@ async def get_wishlist(
     result = await db.execute(
         text("""
             SELECT w.id, w.product_id, p.name, p.selling_price, p.member_price,
-                   p.image_url, w.created_at
+                   p.image, w.created_at
             FROM wishlists w
             JOIN products p ON w.product_id = p.id
             WHERE w.member_id = :mid
@@ -163,7 +202,6 @@ async def related_products(
     product_id: str,
     limit: int = Query(6, ge=1, le=20),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
     product = await db.execute(select(Product).where(Product.id == product_id))
     product = product.scalar_one_or_none()
@@ -172,7 +210,7 @@ async def related_products(
 
     result = await db.execute(
         text("""
-            SELECT p2.id, p2.name, p2.selling_price, p2.member_price, p2.image_url,
+            SELECT p2.id, p2.name, p2.selling_price, p2.member_price, p2.image,
                    COUNT(oi2.id) as also_bought
             FROM order_items oi1
             JOIN orders o1 ON oi1.order_id = o1.id
@@ -180,7 +218,7 @@ async def related_products(
             JOIN products p2 ON oi2.product_id = p2.id
             WHERE oi1.product_id = :pid
               AND p2.is_active = TRUE
-            GROUP BY p2.id, p2.name, p2.selling_price, p2.member_price, p2.image_url
+            GROUP BY p2.id, p2.name, p2.selling_price, p2.member_price, p2.image
             ORDER BY also_bought DESC
             LIMIT :lim
         """),
@@ -212,7 +250,7 @@ async def related_products(
                 "name": p.name,
                 "price": p.selling_price,
                 "member_price": p.member_price,
-                "image_url": p.image_url,
+                "image_url": p.image,
                 "also_bought": 0,
             }
             for p in popular.scalars().all()
@@ -279,7 +317,6 @@ async def create_review(
 async def get_product_reviews(
     product_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
     result = await db.execute(
         text("""
@@ -331,7 +368,7 @@ async def my_wishlist(
     result = await db.execute(
         text("""
             SELECT w.id, w.product_id, p.name, p.selling_price, p.member_price,
-                   p.image_url, w.created_at
+                   p.image, w.created_at
             FROM wishlists w
             JOIN products p ON w.product_id = p.id
             WHERE w.member_id = :mid
@@ -407,7 +444,7 @@ async def my_reviews(
     result = await db.execute(
         text("""
             SELECT pr.id, pr.rating, pr.title, pr.comment, pr.created_at,
-                   p.name, p.image_url, pr.product_id, pr.is_approved
+                   p.name, p.image, pr.product_id, pr.is_approved
             FROM product_reviews pr
             JOIN products p ON pr.product_id = p.id
             WHERE pr.member_id = :mid
@@ -523,7 +560,7 @@ async def member_recommendations(
             "name": p.name,
             "selling_price": p.selling_price,
             "member_price": p.member_price,
-            "image_url": p.image_url,
+            "image_url": p.image,
             "category": str(p.category_id) if p.category_id else None,
         }
         for p in products

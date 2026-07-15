@@ -73,6 +73,7 @@ export const productsAPI = {
   getByBarcode: (barcode: string) => api.get(`/products/barcode/${barcode}`),
   create: (data: any) => api.post('/products/', data),
   update: (id: string, data: any) => api.put(`/products/${id}`, data),
+  delete: (id: string) => api.delete(`/products/${id}`),
   uploadCSV: (file: File) => {
     const formData = new FormData()
     formData.append('file', file)
@@ -121,6 +122,7 @@ export const vendorsAPI = {
   get: (id: string) => api.get(`/vendors/${id}`),
   create: (data: any) => api.post('/vendors/', data),
   update: (id: string, data: any) => api.put(`/vendors/${id}`, data),
+  delete: (id: string) => api.delete(`/vendors/${id}`),
 }
 
 export const inventoryAPI = {
@@ -151,6 +153,7 @@ export const purchasesAPI = {
   get: (id: string) => api.get(`/purchases/${id}`),
   create: (data: any) => api.post('/purchases/', data),
   update: (id: string, data: any) => api.put(`/purchases/${id}`, data),
+  delete: (id: string) => api.delete(`/purchases/${id}`),
   approve: (id: string) => api.post(`/purchases/${id}/approve`),
   receive: (id: string, data: any) => api.post(`/purchases/${id}/receive`, data),
   cancel: (id: string) => api.post(`/purchases/${id}/cancel`),

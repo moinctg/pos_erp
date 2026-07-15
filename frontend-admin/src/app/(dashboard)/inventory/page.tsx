@@ -36,7 +36,7 @@ export default function InventoryPage() {
     enabled: tab === 'stock',
   })
 
-  const { data: warehouses } = useQuery({
+const { data: warehouses } = useQuery({
     queryKey: ['warehouses'],
     queryFn: () => inventoryAPI.warehouses.list().then((r) => r.data),
   })
@@ -243,7 +243,7 @@ export default function InventoryPage() {
               <select value={formData.warehouse_id} onChange={(e) => setFormData({ ...formData, warehouse_id: e.target.value })}
                 className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" required>
                 <option value="">Select warehouse</option>
-                {warehouses?.map((w: any) => (
+                {warehouses?.items?.map((w: any) => (
                   <option key={w.id} value={w.id}>{w.name}</option>
                 ))}
               </select>
@@ -297,7 +297,7 @@ export default function InventoryPage() {
               <select value={outForm.warehouse_id} onChange={(e) => setOutForm({ ...outForm, warehouse_id: e.target.value })}
                 className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" required>
                 <option value="">Select warehouse</option>
-                {warehouses?.map((w: any) => (
+                {warehouses?.items?.map((w: any) => (
                   <option key={w.id} value={w.id}>{w.name}</option>
                 ))}
               </select>
@@ -357,7 +357,7 @@ export default function InventoryPage() {
               <select value={transferForm.from_warehouse_id} onChange={(e) => setTransferForm({ ...transferForm, from_warehouse_id: e.target.value })}
                 className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" required>
                 <option value="">Select source</option>
-                {warehouses?.map((w: any) => (
+                {warehouses?.items?.map((w: any) => (
                   <option key={w.id} value={w.id}>{w.name}</option>
                 ))}
               </select>
@@ -367,7 +367,7 @@ export default function InventoryPage() {
               <select value={transferForm.to_warehouse_id} onChange={(e) => setTransferForm({ ...transferForm, to_warehouse_id: e.target.value })}
                 className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" required>
                 <option value="">Select destination</option>
-                {warehouses?.map((w: any) => (
+                {warehouses?.items?.map((w: any) => (
                   <option key={w.id} value={w.id}>{w.name}</option>
                 ))}
               </select>
@@ -387,7 +387,7 @@ export default function InventoryPage() {
       )}
 
       {tab === 'warehouses' && (
-        <WarehouseManager warehouses={warehouses} />
+        <WarehouseManager warehouses={warehouses?.items} />
       )}
 
       {tab === 'batches' && (
@@ -478,9 +478,9 @@ export default function InventoryPage() {
   )
 }
 
-function WarehouseManager({ warehouses }: { warehouses: any[] }) {
-  const queryClient = useQueryClient()
-  const [showForm, setShowForm] = useState(false)
+function WarehouseManager({ warehouses }: { warehouses: any }) {
+   const queryClient = useQueryClient()
+   const [showForm, setShowForm] = useState(false)
   const [formData, setFormData] = useState({ name: '', code: '', location: '' })
 
   const createMutation = useMutation({

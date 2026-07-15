@@ -39,11 +39,15 @@ export default function HomePage() {
   const loadProducts = async (cat?: string) => {
     setLoading(true)
     try {
-      const params: any = { limit: 50 }
+      const params: any = { page: 1, size: 50 }
       if (cat) params.category_id = cat
       const res = await storeAPI.products.list(params)
-      setProducts(Array.isArray(res.data) ? res.data : res.data?.items || [])
-    } catch { setProducts([]) }
+      const items = res.data?.items || []
+      setProducts(items)
+    } catch (error) {
+      console.error('Failed to load products:', error)
+      setProducts([])
+    }
     setLoading(false)
   }
 

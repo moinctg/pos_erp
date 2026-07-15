@@ -23,13 +23,14 @@ from app.schemas.inventory import (
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
 
 
-@router.get("/warehouses", response_model=list[WarehouseResponse])
+@router.get("/warehouses")
 async def list_warehouses(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("inventory:read")),
 ):
     result = await db.execute(select(Warehouse).order_by(Warehouse.name))
-    return result.scalars().all()
+    warehouses = result.scalars().all()
+    return {"items": warehouses, "total": len(warehouses)}
 
 
 @router.post("/warehouses", response_model=WarehouseResponse, status_code=201)

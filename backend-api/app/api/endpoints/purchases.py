@@ -31,7 +31,7 @@ def generate_po_number() -> str:
 
 def generate_receipt_number() -> str:
     ts = datetime.now().strftime("%y%m%d%H%M")
-    rand = "".join(random.choices(string.digits, k=4))
+    rand = "".join(random.choices(string.digits, k=3))
     return f"GRN-{ts}-{rand}"
 
 
@@ -308,6 +308,9 @@ async def receive_goods(
                         warehouse_id=po.warehouse_id,
                         quantity=item_data.quantity,
                         available_quantity=item_data.quantity,
+                        reserved_quantity=0,
+                        reorder_level=10,
+                        reorder_quantity=50,
                     )
                     db.add(inv_record)
 
@@ -358,6 +361,26 @@ async def cancel_purchase_order(
     await db.flush()
 
     return {"message": "Purchase order cancelled", "po_number": po.po_number}
+
+
+@router.delete("/{po_id}")
+async def delete_purchase_order(
+    po_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("purchase:delete")),
+):
+    result = await db.execute(select(PurchaseOrder).where(PurchaseOrder.id == po_id))
+    po = result.scalar_one_or_none()
+    if not po:
+        raise HTTPException(status_code=404, detail="Purchase order not found")
+
+    if po.status == PurchaseOrderStatus.RECEIVED:
+        raise HTTPException(status_code=400, detail="Cannot delete received purchase order")
+
+    await db.delete(po)
+    await db.flush()
+
+    return {"message": "Purchase order deleted", "po_number": po.po_number}
 
 
 @router.get("/vendors/performance", response_model=list[VendorPerformanceResponse])

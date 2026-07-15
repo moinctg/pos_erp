@@ -13,4 +13,4 @@ COPY . .
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "until pg_isready -h postgres -p 5432 -U pos_erp_user; do sleep 2; done && python scripts/seed_admin.py && python scripts/seed_company_accounts.py && python scripts/seed_master_data.py && python scripts/seed_bd_products.py && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "until pg_isready -h postgres -p 5432 -U pos_erp_user; do sleep 2; done && python scripts/init_and_seed.py && uvicorn app.main:app --host 0.0.0.0 --port 8000"]

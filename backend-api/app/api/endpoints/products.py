@@ -207,6 +207,21 @@ async def update_product(
     return product
 
 
+@router.delete("/{product_id}")
+async def delete_product(
+    product_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:delete")),
+):
+    result = await db.execute(select(Product).where(Product.id == product_id))
+    product = result.scalar_one_or_none()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    await db.delete(product)
+    await db.flush()
+    return {"message": "Product deleted"}
+
+
 @router.get("/{product_id}/variants", response_model=list[VariantResponse])
 async def list_variants(
     product_id: str,
@@ -277,6 +292,21 @@ async def delete_variant(
     await db.delete(variant)
     await db.flush()
     return {"message": "Variant deleted"}
+
+
+@router.delete("/categories/{category_id}")
+async def delete_category(
+    category_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("category:delete")),
+):
+    result = await db.execute(select(Category).where(Category.id == category_id))
+    category = result.scalar_one_or_none()
+    if not category:
+        raise HTTPException(status_code=404, detail="Category not found")
+    await db.delete(category)
+    await db.flush()
+    return {"message": "Category deleted"}
 
 
 # --- CSV UPLOAD ENDPOINTS ---

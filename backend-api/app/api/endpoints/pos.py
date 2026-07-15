@@ -23,7 +23,7 @@ router = APIRouter(prefix="/pos", tags=["POS"])
 
 def generate_order_number() -> str:
     ts = datetime.now().strftime("%y%m%d%H%M%S")
-    rand = "".join(random.choices(string.ascii_uppercase + string.digits, k=4))
+    rand = "".join(random.choices(string.ascii_uppercase + string.digits, k=3))
     return f"ORD-{ts}-{rand}"
 
 
@@ -51,7 +51,7 @@ async def post_sales_voucher(db: AsyncSession, order: Order, user_id) -> None:
     if not cash or not sales:
         return
 
-    debit_account = cash if order.payment_method in (PaymentMethod.CASH, None, "cash") else (bank or cash)
+    debit_account = cash if order.payment_method in (PaymentMethod.CASH, None) else (bank or cash)
 
     entry = JournalEntry(
         entry_number=generate_order_number().replace("ORD", "JE"),
