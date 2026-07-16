@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import Image from 'next/image'
 import { Facebook, Twitter, Youtube, Instagram, Mail, Phone, MapPin, ChevronRight, MessageCircle } from 'lucide-react'
 
 export default function Footer() {
@@ -12,7 +13,7 @@ export default function Footer() {
           {/* Brand */}
           <div>
             <div className="flex items-center gap-2 mb-4">
-              <div className="w-9 h-9 bg-green-600 rounded-lg flex items-center justify-center text-white font-bold">B</div>
+              <Image src="/logo.png" alt="Barakah Cloud Mart Logo" width={150} height={150} className="rounded-full" />
               <span className="text-xl font-bold text-white">Barakah Cloud Mart</span>
             </div>
             <p className="text-sm text-gray-400 leading-relaxed mb-4">
@@ -36,7 +37,7 @@ export default function Footer() {
                   <ChevronRight className="w-3 h-3" /> {link}
                 </Link>
               ))}
-            </div>
+            </div>  
           </div>
 
           {/* Categories */}

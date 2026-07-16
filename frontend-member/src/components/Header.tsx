@@ -138,7 +138,7 @@ export default function Header() {
                     <div className="absolute right-0 top-full mt-1 w-44 bg-white border rounded-lg shadow-xl overflow-hidden z-50">
                       <Link href="/login" onClick={() => setAccountMenuOpen(false)} className="block px-4 py-2 text-sm text-gray-700 hover:bg-green-50">Member Login</Link>
                       <Link href="/customer/login" onClick={() => setAccountMenuOpen(false)} className="block px-4 py-2 text-sm text-gray-700 hover:bg-green-50">Customer Login</Link>
-                      <Link href="/register" onClick={() => setAccountMenuOpen(false)} className="block px-4 py-2 text-sm text-gray-500 hover:bg-gray-50">Member Register</Link>
+                      {/* <Link href="/register" onClick={() => setAccountMenuOpen(false)} className="block px-4 py-2 text-sm text-gray-500 hover:bg-gray-50">Member Register</Link> */}
                       <Link href="/customer/register" onClick={() => setAccountMenuOpen(false)} className="block px-4 py-2 text-sm text-gray-500 hover:bg-gray-50">Customer Register</Link>
                     </div>
                   )}

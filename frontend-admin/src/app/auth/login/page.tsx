@@ -1,5 +1,5 @@
 'use client'
-
+import Image from 'next/image'
 import { useState } from 'react'
 import { authAPI } from '@/lib/api'
 import { toast } from 'sonner'
@@ -110,10 +110,10 @@ export default function LoginPage() {
       <div className="hidden lg:flex lg:w-[46%] flex-col justify-between bg-indigo-600 text-white px-16 py-14">
         <div>
           <div className="flex items-center gap-3.5 mb-12">
-            <div className="w-14 h-14 rounded-2xl bg-white/15 flex items-center justify-center">
-              <Receipt className="w-7 h-7 text-white" />
-            </div>
-            <span className="text-2xl font-bold tracking-tight">POS ERP</span>
+            
+              <Image src="/logo.png" alt="POS ERP Logo" width={200} height={150} className="rounded-full" />
+            
+            <span className="text-2xl font-bold tracking-tight">Barakah Cloud ERP Managemnt </span>
           </div>
 
           <h1 className="text-[3.2rem] font-bold leading-[1.1] mb-5">
