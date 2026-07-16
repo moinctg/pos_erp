@@ -39,6 +39,13 @@ export function getMemberData(): any {
   try { return JSON.parse(localStorage.getItem('member_data') || '{}') } catch { return null }
 }
 
+export function formatDate(date: string | Date): string {
+  return new Intl.DateTimeFormat('en-BD', {
+    year: 'numeric', month: 'short', day: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  }).format(new Date(date))
+}
+
 export function getCartTotal(items: any[]): number {
   return items.reduce((sum, item) => sum + (item.product.member_price || item.product.selling_price) * item.quantity, 0)
 }
