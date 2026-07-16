@@ -6,7 +6,7 @@ import Link from 'next/link'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
 import { storeAPI } from '@/lib/api'
-import { formatCurrency, getCart, saveCart, getMemberToken, getCustomerToken, clearMemberSession } from '@/lib/utils'
+import { formatCurrency, getCart, saveCart, getMemberToken, getCustomerToken, getMemberData, clearMemberSession } from '@/lib/utils'
 import { CreditCard, MapPin, Truck, Store, CheckCircle, Smartphone, Landmark, Tag, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -29,6 +29,8 @@ export default function CheckoutPage() {
   const [manualAddress, setManualAddress] = useState('')
   const [addresses, setAddresses] = useState<any[]>([])
   const [notes, setNotes] = useState('')
+  const [customerName, setCustomerName] = useState('')
+  const [customerPhone, setCustomerPhone] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<PaymentOption>('credit')
   const [loading, setLoading] = useState(false)
   const [ordered, setOrdered] = useState(false)
@@ -89,12 +91,16 @@ export default function CheckoutPage() {
     }
     setLoading(true)
     try {
+      const memberData = getMemberData()
       const payload: any = {
         items: items.map(i => ({
           product_id: i.product.id,
           quantity: i.quantity,
           unit_price: i.product.member_price || i.product.selling_price,
         })),
+        customer_name: customerName || memberData?.full_name || undefined,
+        customer_phone: customerPhone || memberData?.phone || undefined,
+        payment_method: paymentMethod,
         delivery_method: deliveryMethod,
         delivery_address: deliveryMethod === 'delivery' ? deliveryAddress : undefined,
         notes: notes || undefined,
@@ -200,6 +206,24 @@ export default function CheckoutPage() {
                 </div>
               </div>
             )}
+
+            <div className="bg-white rounded-xl border p-4">
+              <h3 className="font-semibold text-gray-900 mb-3">Contact Info</h3>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Your Name</label>
+                  <input type="text" value={customerName} onChange={e => setCustomerName(e.target.value)}
+                    placeholder="Enter your name"
+                    className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Phone Number</label>
+                  <input type="tel" value={customerPhone} onChange={e => setCustomerPhone(e.target.value)}
+                    placeholder="01XXXXXXXXX"
+                    className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+              </div>
+            </div>
 
             <div className="bg-white rounded-xl border p-4">
               <h3 className="font-semibold text-gray-900 mb-3">Payment Method</h3>

@@ -18,6 +18,7 @@ class OrderCreate(BaseModel):
     customer_name: Optional[str] = None
     customer_phone: Optional[str] = None
     payment_method: str = "cash"
+    cash_received: Optional[float] = None
     items: list[OrderItemCreate]
     notes: Optional[str] = None
 

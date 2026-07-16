@@ -6,7 +6,7 @@ import { membersAPI } from '@/lib/api'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { Card } from '@/components/ui/Card'
 import { toast } from 'sonner'
-import { Search, Plus, CheckCircle, XCircle, UserCheck, FileText, Eye } from 'lucide-react'
+import { Search, Plus, CheckCircle, XCircle, UserCheck, FileText, Eye, Edit3 } from 'lucide-react'
 import Link from 'next/link'
 
 export default function MembersPage() {
@@ -14,6 +14,7 @@ export default function MembersPage() {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [showForm, setShowForm] = useState(false)
+  const [editingMember, setEditingMember] = useState<any>(null)
   const [formData, setFormData] = useState({
     full_name: '', phone: '', email: '', present_address: '',
     division: '', district: '', occupation: '',
@@ -38,14 +39,42 @@ export default function MembersPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['members'] })
       setShowForm(false)
+      setEditingMember(null)
       setFormData({ full_name: '', phone: '', email: '', present_address: '', division: '', district: '', occupation: '', monthly_contribution: 0, credit_limit: 0 })
       toast.success('Member created successfully')
     },
   })
 
-  const handleCreate = (e: React.FormEvent) => {
+  const updateMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: any }) => membersAPI.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['members'] })
+      setShowForm(false)
+      setEditingMember(null)
+      toast.success('Member updated')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to update'),
+  })
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    createMutation.mutate(formData)
+    if (editingMember) {
+      updateMutation.mutate({ id: editingMember.id, data: formData })
+    } else {
+      createMutation.mutate(formData)
+    }
+  }
+
+  const startEdit = (member: any) => {
+    setEditingMember(member)
+    setFormData({
+      full_name: member.full_name, phone: member.phone, email: member.email || '',
+      present_address: member.present_address || '', division: member.division || '',
+      district: member.district || '', occupation: member.occupation || '',
+      monthly_contribution: member.monthly_contribution || 0,
+      credit_limit: member.credit_limit || 0,
+    })
+    setShowForm(true)
   }
 
   return (
@@ -68,7 +97,7 @@ export default function MembersPage() {
 
       {showForm && (
         <Card className="p-6">
-          <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Full Name *</label>
               <input type="text" value={formData.full_name} onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
@@ -111,9 +140,9 @@ export default function MembersPage() {
             </div>
             <div className="flex items-end gap-2">
               <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">
-                Create Member
+                {editingMember ? 'Update Member' : 'Create Member'}
               </button>
-              <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 border rounded-lg text-sm hover:bg-gray-50">
+              <button type="button" onClick={() => { setShowForm(false); setEditingMember(null) }} className="px-4 py-2 border rounded-lg text-sm hover:bg-gray-50">
                 Cancel
               </button>
             </div>
@@ -174,8 +203,12 @@ export default function MembersPage() {
                     <td className="px-4 py-3 text-xs">{formatDate(member.join_date)}</td>
                     <td className="px-4 py-3 text-center">
                       <div className="flex items-center justify-center gap-1">
-                        <Link href={`/members/${member.id}`}
+                        <button onClick={() => startEdit(member)}
                           className="inline-flex items-center gap-1 px-2 py-1 bg-blue-100 text-blue-700 rounded text-xs hover:bg-blue-200">
+                          <Edit3 className="w-3 h-3" /> Edit
+                        </button>
+                        <Link href={`/members/${member.id}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-700 rounded text-xs hover:bg-gray-200">
                           <Eye className="w-3 h-3" /> View
                         </Link>
                         {member.status === 'pending' && (

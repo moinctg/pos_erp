@@ -131,12 +131,12 @@ A comprehensive ERP system for cooperative societies and super shops with 500+ m
 ```
 ├── backend-api/            # FastAPI backend
 │   ├── app/
-│   │   ├── api/endpoints/  # 23+ API endpoint modules
+│   │   ├── api/endpoints/  # 30 API endpoint modules
 │   │   ├── core/           # Config, security, database, logging, exceptions
-│   │   ├── models/         # 22+ SQLAlchemy models
+│   │   ├── models/         # 27 SQLAlchemy models
 │   │   ├── schemas/        # Pydantic validation schemas
 │   │   └── services/       # Gateways, notifications, storage, templates
-│   ├── tests/              # Load testing (Locust), security audit, optimization
+│   ├── tests/              # Security audit, health check, async fixtures
 │   └── requirements.txt
 │
 ├── frontend-admin/         # Next.js admin dashboard (port 3000)
@@ -146,8 +146,10 @@ A comprehensive ERP system for cooperative societies and super shops with 500+ m
 └── docker/                 # Docker & deployment configs
     ├── docker-compose.yml
     ├── docker-compose.prod.yml
+    ├── docker-compose.override.yml
     ├── Dockerfile.backend
     ├── Dockerfile.frontend
+    ├── Dockerfile.storefront
     ├── Dockerfile.ai
     └── nginx/
 ```
@@ -302,9 +304,9 @@ Once the backend is running:
 - [x] Load testing & optimization guide
 - [x] Coupon/promo code engine
 - [x] Monthly purchase obligation tracking
-- [ ] Subscription billing & recurring payments
-- [ ] Real-time WebSocket notifications
-- [ ] Advanced BI dashboards
+- [x] Subscription billing & recurring payments (endpoint + admin UI)
+- [x] Real-time WebSocket notifications (backend ws.py + React hook)
+- [ ] Advanced BI dashboards (Insights page created, expandable)
 
 ## License
 

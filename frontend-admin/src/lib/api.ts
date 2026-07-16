@@ -84,6 +84,8 @@ export const productsAPI = {
   categories: {
     list: () => api.get('/products/categories'),
     create: (data: any) => api.post('/products/categories', data),
+    update: (id: string, data: any) => api.put(`/products/categories/${id}`, data),
+    delete: (id: string) => api.delete(`/products/categories/${id}`),
     uploadCSV: (file: File) => {
       const formData = new FormData()
       formData.append('file', file)
@@ -112,6 +114,7 @@ export const posAPI = {
     list: (params?: any) => api.get('/pos/orders', { params }),
     get: (id: string) => api.get(`/pos/orders/${id}`),
     create: (data: any) => api.post('/pos/orders', data),
+    cancel: (id: string) => api.post(`/pos/orders/${id}/cancel`),
     boucher: (id: string) => api.get(`/pos/orders/${id}/boucher`),
   },
   todaySummary: () => api.get('/pos/today/summary'),
@@ -267,4 +270,80 @@ export const settingsAPI = {
     update: (id: string, data: any) => api.put(`/settings/printers/${id}`, data),
     delete: (id: string) => api.delete(`/settings/printers/${id}`),
   },
+}
+
+export const couponsAPI = {
+  list: (params?: any) => api.get('/coupons/', { params }),
+  create: (data: any) => api.post('/coupons/', data),
+  validate: (code: string, cartTotal?: number) =>
+    api.get('/coupons/validate', { params: { code, cart_total: cartTotal || 0 } }),
+  toggle: (id: string) => api.post(`/coupons/${id}/toggle`),
+  delete: (id: string) => api.delete(`/coupons/${id}`),
+}
+
+export const subscriptionsAPI = {
+  list: (params?: any) => api.get('/subscriptions/', { params }),
+  create: (data: any) => api.post('/subscriptions/', data),
+  cancel: (id: string) => api.post(`/subscriptions/${id}/cancel`),
+}
+
+export const budgetsAPI = {
+  list: (params?: any) => api.get('/budgets/', { params }),
+  create: (data: any) => api.post('/budgets/', data),
+  variance: (fiscalYear: number, month?: number) =>
+    api.get('/budgets/variance', { params: { fiscal_year: fiscalYear, month } }),
+  scenarios: {
+    list: () => api.get('/budgets/scenarios'),
+    create: (data: any) => api.post('/budgets/scenarios', data),
+    compare: (scenarioIds: string[]) =>
+      api.post('/budgets/scenarios/compare', { scenario_ids: scenarioIds }),
+  },
+}
+
+export const marketingAPI = {
+  drips: {
+    list: () => api.get('/marketing/drips'),
+    create: (data: any) => api.post('/marketing/drips', data),
+    delete: (id: string) => api.delete(`/marketing/drips/${id}`),
+  },
+}
+
+export const currencyAPI = {
+  rates: {
+    list: (base?: string) => api.get('/currency/rates', { params: { base: base || 'BDT' } }),
+    create: (data: any) => api.post('/currency/rates', data),
+    refresh: () => api.post('/currency/rates/refresh'),
+  },
+  convert: (from: string, to: string, amount: number) =>
+    api.get('/currency/convert', { params: { from, to, amount } }),
+}
+
+export const ediAPI = {
+  parse: (file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return api.post('/edi/parse', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
+  list: () => api.get('/edi/documents'),
+  get: (id: string) => api.get(`/edi/${id}`),
+}
+
+export const soc2API = {
+  checklist: () => api.get('/soc2/checklist'),
+  controls: (category?: string) => api.get('/soc2/controls', { params: category ? { category } : {} }),
+  updateControl: (id: string, data: any) => api.put(`/soc2/controls/${id}`, data),
+}
+
+export const trackingAPI = {
+  get: (orderId: string) => api.get(`/tracking/${orderId}`),
+  history: (orderId: string) => api.get(`/tracking/${orderId}/history`),
+}
+
+export const insightsAPI = {
+  customer360: (memberId: string) => api.get(`/insights/customer-360/${memberId}`),
+  salesTrends: (params?: any) => api.get('/insights/sales-trends', { params }),
+  memberSegments: () => api.get('/insights/member-segments'),
+  topProducts: (params?: any) => api.get('/insights/top-products', { params }),
 }

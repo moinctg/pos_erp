@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { usersAPI } from '@/lib/api'
 import { Card } from '@/components/ui/Card'
 import { toast } from 'sonner'
-import { Search, Plus, UserCheck, UserX, Shield } from 'lucide-react'
+import { Search, Plus, UserCheck, UserX, Shield, Edit3, Trash2, Key } from 'lucide-react'
 
 const ROLE_BADGES: Record<string, string> = {
   admin: 'bg-red-100 text-red-800',
@@ -21,6 +21,7 @@ export default function UsersPage() {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [showForm, setShowForm] = useState(false)
+  const [editingUser, setEditingUser] = useState<any>(null)
   const [formData, setFormData] = useState({
     username: '', email: '', password: '', full_name: '', phone: '', role: 'cashier',
   })
@@ -40,8 +41,29 @@ export default function UsersPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] })
       setShowForm(false)
+      setEditingUser(null)
       setFormData({ username: '', email: '', password: '', full_name: '', phone: '', role: 'cashier' })
       toast.success('User created')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: any }) => usersAPI.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users'] })
+      setShowForm(false)
+      setEditingUser(null)
+      toast.success('User updated')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => usersAPI.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users'] })
+      toast.success('User deleted')
     },
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
   })
@@ -55,9 +77,27 @@ export default function UsersPage() {
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
   })
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    createMutation.mutate(formData)
+    if (editingUser) {
+      const { password, ...data } = formData
+      updateMutation.mutate({ id: editingUser.id, data: password ? formData : data })
+    } else {
+      createMutation.mutate(formData)
+    }
+  }
+
+  const startEdit = (user: any) => {
+    setEditingUser(user)
+    setFormData({
+      username: user.username, email: user.email, password: '',
+      full_name: user.full_name, phone: user.phone || '', role: user.role,
+    })
+    setShowForm(true)
+  }
+
+  const handleDelete = (id: string, name: string) => {
+    if (confirm(`Delete user "${name}"?`)) deleteMutation.mutate(id)
   }
 
   return (
@@ -72,7 +112,7 @@ export default function UsersPage() {
 
       {showForm && (
         <Card className="p-6">
-          <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Username *</label>
               <input type="text" value={formData.username} onChange={(e) => setFormData({ ...formData, username: e.target.value })}
@@ -83,10 +123,10 @@ export default function UsersPage() {
               <input type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                 className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500" required />
             </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Password *</label>
+             <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Password {editingUser ? '' : '*'}</label>
               <input type="password" value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500" required />
+                className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500" required={!editingUser} placeholder={editingUser ? 'Leave blank to keep current' : ''} />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Full Name *</label>
@@ -109,9 +149,9 @@ export default function UsersPage() {
             </div>
             <div className="md:col-span-3 flex gap-2">
               <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">
-                Create User
+                {editingUser ? 'Update User' : 'Create User'}
               </button>
-              <button type="button" onClick={() => setShowForm(false)}
+              <button type="button" onClick={() => { setShowForm(false); setEditingUser(null) }}
                 className="px-4 py-2 border rounded-lg text-sm hover:bg-gray-50">Cancel</button>
             </div>
           </form>
@@ -165,9 +205,16 @@ export default function UsersPage() {
                       </button>
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <button onClick={() => {
-                        if (confirm('Deactivate this user?')) toggleMutation.mutate(user)
-                      }} className="text-xs text-red-600 hover:text-red-800">Deactivate</button>
+                      <div className="flex items-center justify-center gap-1">
+                        <button onClick={() => startEdit(user)}
+                          className="p-1.5 text-blue-600 hover:bg-blue-50 rounded" title="Edit">
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button onClick={() => handleDelete(user.id, user.full_name)}
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded" title="Delete">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))

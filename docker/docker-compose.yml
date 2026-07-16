@@ -63,6 +63,9 @@ services:
     build:
       context: ../backend-api
       dockerfile: Dockerfile
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     container_name: pos_erp_api
     environment:
       DATABASE_URL: postgresql+asyncpg://pos_erp_user:pos_erp_pass@postgres:5432/pos_erp
@@ -82,6 +85,9 @@ services:
     build:
       context: ../frontend-admin
       dockerfile: Dockerfile
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     container_name: pos_erp_frontend
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
@@ -95,6 +101,9 @@ services:
     build:
       context: ../ai-service
       dockerfile: ../docker/Dockerfile.ai
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     container_name: pos_erp_ai
     environment:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

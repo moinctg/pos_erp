@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { productsAPI } from '@/lib/api'
 import { Card } from '@/components/ui/Card'
 import { toast } from 'sonner'
-import { Plus, Upload, Search, X } from 'lucide-react'
+import { Plus, Upload, Search, X, Edit3, Trash2, ToggleLeft, ToggleRight } from 'lucide-react'
 
 export default function CategoriesPage() {
   const queryClient = useQueryClient()
@@ -13,6 +13,7 @@ export default function CategoriesPage() {
   const [search, setSearch] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [showUpload, setShowUpload] = useState(false)
+  const [editingCategory, setEditingCategory] = useState<any>(null)
   const [formData, setFormData] = useState({ name: '', description: '', sort_order: 0 })
 
   const { data, isLoading } = useQuery({
@@ -25,10 +26,31 @@ export default function CategoriesPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] })
       setShowForm(false)
+      setEditingCategory(null)
       setFormData({ name: '', description: '', sort_order: 0 })
       toast.success('Category created')
     },
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to create category'),
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: any }) => productsAPI.categories.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['categories'] })
+      setShowForm(false)
+      setEditingCategory(null)
+      toast.success('Category updated')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to update category'),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => productsAPI.categories.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['categories'] })
+      toast.success('Category deleted')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to delete'),
   })
 
   const uploadMutation = useMutation({
@@ -43,9 +65,24 @@ export default function CategoriesPage() {
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Upload failed'),
   })
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    createMutation.mutate(formData)
+    if (editingCategory) {
+      updateMutation.mutate({ id: editingCategory.id, data: formData })
+    } else {
+      createMutation.mutate(formData)
+    }
+  }
+
+  const startEdit = (cat: any) => {
+    setEditingCategory(cat)
+    setFormData({ name: cat.name, description: cat.description || '', sort_order: cat.sort_order })
+    setShowForm(true)
+    setShowUpload(false)
+  }
+
+  const handleDelete = (id: string, name: string) => {
+    if (confirm(`Delete category "${name}"?`)) deleteMutation.mutate(id)
   }
 
   const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -104,7 +141,7 @@ Fruits,Fresh fruits,2
 
       {showForm && (
         <Card className="p-6">
-          <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Name *</label>
               <input type="text" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -121,8 +158,8 @@ Fruits,Fresh fruits,2
                 className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" rows={2} />
             </div>
             <div className="flex gap-2">
-              <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">Create</button>
-              <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 border rounded-lg text-sm hover:bg-gray-50">Cancel</button>
+              <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">{editingCategory ? 'Update' : 'Create'}</button>
+              <button type="button" onClick={() => { setShowForm(false); setEditingCategory(null) }} className="px-4 py-2 border rounded-lg text-sm hover:bg-gray-50">Cancel</button>
             </div>
           </form>
         </Card>
@@ -144,13 +181,14 @@ Fruits,Fresh fruits,2
                 <th className="text-left px-4 py-3 font-medium text-gray-600">Description</th>
                 <th className="text-center px-4 py-3 font-medium text-gray-600">Sort Order</th>
                 <th className="text-center px-4 py-3 font-medium text-gray-600">Status</th>
+                <th className="text-center px-4 py-3 font-medium text-gray-600">Actions</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={5} className="text-center py-8 text-gray-400">Loading...</td></tr>
+                <tr><td colSpan={6} className="text-center py-8 text-gray-400">Loading...</td></tr>
               ) : filtered.length === 0 ? (
-                <tr><td colSpan={5} className="text-center py-8 text-gray-400">No categories found</td></tr>
+                <tr><td colSpan={6} className="text-center py-8 text-gray-400">No categories found</td></tr>
               ) : (
                 filtered.map((cat: any) => (
                   <tr key={cat.id} className="border-b hover:bg-gray-50">
@@ -162,6 +200,18 @@ Fruits,Fresh fruits,2
                       <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
                         cat.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
                       }`}>{cat.is_active ? 'Active' : 'Inactive'}</span>
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button onClick={() => startEdit(cat)}
+                          className="p-1.5 text-blue-600 hover:bg-blue-50 rounded" title="Edit">
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button onClick={() => handleDelete(cat.id, cat.name)}
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded" title="Delete">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))

@@ -9,7 +9,8 @@ import {
   LayoutDashboard, Users, ShoppingBag, Package, Truck,
   ClipboardList, BarChart3, Settings, LogOut, CreditCard,
   Store, FileText, ShoppingCart, Navigation, MessageCircle,
-  Tags, Shield, Wrench,
+  Tags, Shield, Wrench, Percent, Repeat, Wallet, Megaphone,
+  DollarSign, Building2, BarChart4, Upload, Map,
 } from 'lucide-react'
 
 interface MenuItem {
@@ -35,6 +36,16 @@ const allMenuItems: MenuItem[] = [
   { href: '/reports', label: 'Reports', icon: FileText, roles: ['admin', 'manager', 'accountant'] },
   { href: '/users', label: 'Users', icon: Shield, roles: ['admin', 'manager'] },
   { href: '/crm', label: 'CRM', icon: MessageCircle, roles: ['admin', 'manager'] },
+  { href: '/marketing', label: 'Marketing', icon: Megaphone, roles: ['admin', 'manager'] },
+  { href: '/coupons', label: 'Coupons', icon: Percent, roles: ['admin', 'manager'] },
+  { href: '/subscriptions', label: 'Subscriptions', icon: Repeat, roles: ['admin', 'manager'] },
+  { href: '/budgets', label: 'Budgets', icon: Wallet, roles: ['admin', 'manager', 'accountant'] },
+  { href: '/currency', label: 'Currency', icon: DollarSign, roles: ['admin', 'manager', 'accountant'] },
+  { href: '/companies', label: 'Companies', icon: Building2, roles: ['admin'] },
+  { href: '/insights', label: 'Insights', icon: BarChart4, roles: ['admin', 'manager'] },
+  { href: '/edi', label: 'EDI', icon: Upload, roles: ['admin', 'manager'] },
+  { href: '/tracking', label: 'Tracking', icon: Map, roles: ['admin', 'manager', 'delivery'] },
+  { href: '/soc2', label: 'SOC 2', icon: Shield, roles: ['admin'] },
   { href: '/settings', label: 'Settings', icon: Settings, roles: ['admin', 'manager'] },
 ]
 

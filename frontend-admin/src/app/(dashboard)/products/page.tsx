@@ -6,7 +6,7 @@ import { productsAPI } from '@/lib/api'
 import { formatCurrency } from '@/lib/utils'
 import { Card } from '@/components/ui/Card'
 import { toast } from 'sonner'
-import { Search, Plus, Upload, FileDown, X } from 'lucide-react'
+import { Search, Plus, Upload, FileDown, X, Edit3, Trash2, ToggleLeft, ToggleRight } from 'lucide-react'
 
 export default function ProductsPage() {
   const queryClient = useQueryClient()
@@ -15,6 +15,7 @@ export default function ProductsPage() {
   const [showForm, setShowForm] = useState(false)
   const [showUpload, setShowUpload] = useState(false)
   const [uploadType, setUploadType] = useState<'product' | 'category'>('product')
+  const [editingProduct, setEditingProduct] = useState<any>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [formData, setFormData] = useState({
     name: '', sku: '', barcode: '', selling_price: 0, purchase_price: 0,
@@ -32,9 +33,30 @@ export default function ProductsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] })
       setShowForm(false)
+      setFormData({ name: '', sku: '', barcode: '', selling_price: 0, purchase_price: 0, member_price: 0, discount_percent: 0, product_type: 'grocery', description: '', min_stock_level: 0 })
       toast.success('Product created successfully')
     },
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to create product'),
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: any }) => productsAPI.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['products'] })
+      setEditingProduct(null)
+      setShowForm(false)
+      toast.success('Product updated successfully')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to update product'),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => productsAPI.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['products'] })
+      toast.success('Product deleted')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to delete'),
   })
 
   const uploadMutation = useMutation({
@@ -52,9 +74,30 @@ export default function ProductsPage() {
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Upload failed'),
   })
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    createMutation.mutate(formData)
+    if (editingProduct) {
+      updateMutation.mutate({ id: editingProduct.id, data: formData })
+    } else {
+      createMutation.mutate(formData)
+    }
+  }
+
+  const startEdit = (product: any) => {
+    setEditingProduct(product)
+    setFormData({
+      name: product.name, sku: product.sku, barcode: product.barcode || '',
+      selling_price: product.selling_price, purchase_price: product.purchase_price || 0,
+      member_price: product.member_price || 0, discount_percent: product.discount_percent || 0,
+      product_type: product.product_type || 'grocery',
+      description: product.description || '', min_stock_level: product.min_stock_level || 0,
+    })
+    setShowForm(true)
+    setShowUpload(false)
+  }
+
+  const handleDelete = (id: string, name: string) => {
+    if (confirm(`Delete product "${name}"?`)) deleteMutation.mutate(id)
   }
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -153,7 +196,7 @@ PRD001,Apple,8901234567890,Fruits,Brand A,Kg,50.00,80.00,75.00,78.00,0,5,grocery
 
       {showForm && (
         <Card className="p-6">
-          <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Name *</label>
               <input type="text" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -213,9 +256,9 @@ PRD001,Apple,8901234567890,Fruits,Brand A,Kg,50.00,80.00,75.00,78.00,0,5,grocery
             </div>
             <div className="md:col-span-3 flex gap-2">
               <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">
-                Create Product
+                {editingProduct ? 'Update Product' : 'Create Product'}
               </button>
-              <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 border rounded-lg text-sm hover:bg-gray-50">
+              <button type="button" onClick={() => { setShowForm(false); setEditingProduct(null) }} className="px-4 py-2 border rounded-lg text-sm hover:bg-gray-50">
                 Cancel
               </button>
             </div>
@@ -246,13 +289,14 @@ PRD001,Apple,8901234567890,Fruits,Brand A,Kg,50.00,80.00,75.00,78.00,0,5,grocery
                 <th className="text-right px-4 py-3 font-medium text-gray-600">Member Price</th>
                 <th className="text-right px-4 py-3 font-medium text-gray-600">Discount</th>
                 <th className="text-center px-4 py-3 font-medium text-gray-600">Status</th>
+                <th className="text-center px-4 py-3 font-medium text-gray-600">Actions</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={7} className="text-center py-8 text-gray-400">Loading...</td></tr>
+                <tr><td colSpan={8} className="text-center py-8 text-gray-400">Loading...</td></tr>
               ) : data?.items?.length === 0 ? (
-                <tr><td colSpan={7} className="text-center py-8 text-gray-400">No products found</td></tr>
+                <tr><td colSpan={8} className="text-center py-8 text-gray-400">No products found</td></tr>
               ) : (
                 data?.items?.map((product: any) => (
                   <tr key={product.id} className="border-b hover:bg-gray-50">
@@ -271,6 +315,18 @@ PRD001,Apple,8901234567890,Fruits,Brand A,Kg,50.00,80.00,75.00,78.00,0,5,grocery
                       }`}>
                         {product.is_active ? 'Active' : 'Inactive'}
                       </span>
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button onClick={() => startEdit(product)}
+                          className="p-1.5 text-blue-600 hover:bg-blue-50 rounded" title="Edit">
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button onClick={() => handleDelete(product.id, product.name)}
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded" title="Delete">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))

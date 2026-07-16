@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text, desc, or_
 from sqlalchemy.orm import selectinload
@@ -7,10 +8,11 @@ from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.security import decode_token
 from app.api.endpoints.orders import get_current_member
 from app.models.ecommerce import Wishlist, ProductReview
 from app.models.product import Product, Category
-from app.models.member import Member
+from app.models.member import Member, MembershipStatus
 from app.models.order import Order, OrderItem, OrderType
 from app.models.user import User
 
@@ -571,15 +573,51 @@ class EcommerceOrderCreate(BaseModel):
     items: list[dict]
     customer_name: str | None = None
     customer_phone: str | None = None
+    payment_method: str = "cash"
     delivery_method: str = "pickup"
     delivery_address: str | None = None
     notes: str | None = None
+
+
+PAYMENT_METHOD_MAP = {
+    "credit": PaymentMethod.MEMBER_CREDIT,
+    "bkash": PaymentMethod.MOBILE_BANKING,
+    "nagad": PaymentMethod.MOBILE_BANKING,
+    "rocket": PaymentMethod.MOBILE_BANKING,
+    "ssl": PaymentMethod.MOBILE_BANKING,
+    "cash": PaymentMethod.CASH,
+    "card": PaymentMethod.CARD,
+    "member_credit": PaymentMethod.MEMBER_CREDIT,
+    "mobile_banking": PaymentMethod.MOBILE_BANKING,
+}
+
+
+async def get_optional_member(
+    credentials: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False)),
+    db: AsyncSession = Depends(get_db),
+):
+    if not credentials:
+        return None
+    try:
+        payload = decode_token(credentials.credentials)
+        member_id = payload.get("sub")
+        token_type = payload.get("type")
+        if not member_id or token_type != "member":
+            return None
+        result = await db.execute(select(Member).where(Member.id == member_id))
+        member = result.scalar_one_or_none()
+        if member and member.status == MembershipStatus.ACTIVE:
+            return member
+    except Exception:
+        return None
+    return None
 
 
 @router.post("/checkout", status_code=201)
 async def ecommerce_checkout(
     data: EcommerceOrderCreate,
     db: AsyncSession = Depends(get_db),
+    current_member: Member | None = Depends(get_optional_member),
 ):
     from app.models.order import Order, OrderItem, OrderStatus, PaymentMethod, PaymentStatus
     import random, string
@@ -587,15 +625,20 @@ async def ecommerce_checkout(
     async def gen_order_num():
         return "EC" + "".join(random.choices(string.digits, k=8))
 
+    pm = PAYMENT_METHOD_MAP.get(data.payment_method, PaymentMethod.CASH)
+
+    member_id = str(current_member.id) if current_member else None
+
     order = Order(
         order_number=await gen_order_num(),
         order_type=OrderType.ONLINE,
-        customer_name=data.customer_name,
-        customer_phone=data.customer_phone,
+        customer_name=data.customer_name or (current_member.full_name if current_member else None),
+        customer_phone=data.customer_phone or (current_member.phone if current_member else None),
+        member_id=member_id,
         customer_address=data.delivery_address if data.delivery_method == "delivery" else None,
         delivery_charge=0.0,
-        payment_method=PaymentMethod.CASH,
-        payment_status=PaymentStatus.PENDING,
+        payment_method=pm,
+        payment_status=PaymentStatus.PENDING if pm != PaymentMethod.CASH else PaymentStatus.PAID,
         status=OrderStatus.PENDING,
     )
 

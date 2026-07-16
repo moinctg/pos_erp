@@ -6,13 +6,14 @@ import { vendorsAPI } from '@/lib/api'
 import { formatCurrency } from '@/lib/utils'
 import { Card } from '@/components/ui/Card'
 import { toast } from 'sonner'
-import { Search, Plus, Star } from 'lucide-react'
+import { Search, Plus, Star, Edit3, Trash2 } from 'lucide-react'
 
 export default function VendorsPage() {
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [showForm, setShowForm] = useState(false)
+  const [editingVendor, setEditingVendor] = useState<any>(null)
   const [formData, setFormData] = useState({
     company_name: '', contact_person: '', phone: '', email: '',
     address: '', city: '', division: '',
@@ -29,13 +30,54 @@ export default function VendorsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vendors'] })
       setShowForm(false)
+      setFormData({ company_name: '', contact_person: '', phone: '', email: '', address: '', city: '', division: '', trade_license: '', tin_number: '', payment_terms: '' })
       toast.success('Vendor created successfully')
     },
   })
 
-  const handleCreate = (e: React.FormEvent) => {
+  const updateMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: any }) => vendorsAPI.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendors'] })
+      setShowForm(false)
+      setEditingVendor(null)
+      toast.success('Vendor updated successfully')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to update'),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => vendorsAPI.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendors'] })
+      toast.success('Vendor deleted')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to delete'),
+  })
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    createMutation.mutate(formData)
+    if (editingVendor) {
+      updateMutation.mutate({ id: editingVendor.id, data: formData })
+    } else {
+      createMutation.mutate(formData)
+    }
+  }
+
+  const startEdit = (vendor: any) => {
+    setEditingVendor(vendor)
+    setFormData({
+      company_name: vendor.company_name, contact_person: vendor.contact_person || '',
+      phone: vendor.phone, email: vendor.email || '',
+      address: vendor.address || '', city: vendor.city || '', division: vendor.division || '',
+      trade_license: vendor.trade_license || '', tin_number: vendor.tin_number || '',
+      payment_terms: vendor.payment_terms || '',
+    })
+    setShowForm(true)
+  }
+
+  const handleDelete = (id: string, name: string) => {
+    if (confirm(`Delete vendor "${name}"?`)) deleteMutation.mutate(id)
   }
 
   return (
@@ -50,7 +92,7 @@ export default function VendorsPage() {
 
       {showForm && (
         <Card className="p-6">
-          <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Company Name *</label>
               <input type="text" value={formData.company_name} onChange={(e) => setFormData({ ...formData, company_name: e.target.value })}
@@ -102,8 +144,8 @@ export default function VendorsPage() {
                 className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" rows={2} />
             </div>
             <div className="md:col-span-3 flex gap-2">
-              <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">Create Vendor</button>
-              <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 border rounded-lg text-sm hover:bg-gray-50">Cancel</button>
+              <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">{editingVendor ? 'Update Vendor' : 'Create Vendor'}</button>
+              <button type="button" onClick={() => { setShowForm(false); setEditingVendor(null) }} className="px-4 py-2 border rounded-lg text-sm hover:bg-gray-50">Cancel</button>
             </div>
           </form>
         </Card>
@@ -127,13 +169,14 @@ export default function VendorsPage() {
                 <th className="text-right px-4 py-3 font-medium text-gray-600">Due Balance</th>
                 <th className="text-right px-4 py-3 font-medium text-gray-600">Total Purchases</th>
                 <th className="text-center px-4 py-3 font-medium text-gray-600">Rating</th>
+                <th className="text-center px-4 py-3 font-medium text-gray-600">Actions</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={7} className="text-center py-8 text-gray-400">Loading...</td></tr>
+                <tr><td colSpan={8} className="text-center py-8 text-gray-400">Loading...</td></tr>
               ) : data?.items?.length === 0 ? (
-                <tr><td colSpan={7} className="text-center py-8 text-gray-400">No vendors found</td></tr>
+                <tr><td colSpan={8} className="text-center py-8 text-gray-400">No vendors found</td></tr>
               ) : (
                 data?.items?.map((vendor: any) => (
                   <tr key={vendor.id} className="border-b hover:bg-gray-50">
@@ -147,6 +190,18 @@ export default function VendorsPage() {
                       <div className="flex items-center justify-center gap-1">
                         <Star className="w-3 h-3 text-yellow-400 fill-current" />
                         <span>{vendor.quality_rating?.toFixed(1) || '-'}</span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button onClick={() => startEdit(vendor)}
+                          className="p-1.5 text-blue-600 hover:bg-blue-50 rounded" title="Edit">
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button onClick={() => handleDelete(vendor.id, vendor.company_name)}
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded" title="Delete">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </td>
                   </tr>

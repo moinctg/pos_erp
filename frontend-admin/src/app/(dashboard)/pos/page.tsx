@@ -340,10 +340,14 @@ export default function POSPage() {
             <label className="block text-sm font-medium text-gray-700 mb-2">Payment Method</label>
             <div className="grid grid-cols-2 gap-2">
               {[
-                { value: 'cash', label: 'Cash' },
-                { value: 'mobile_banking', label: 'Mobile Banking' },
-                { value: 'card', label: 'Card' },
-                { value: 'member_credit', label: 'Credit' },
+                { value: 'cash', label: '💵 Cash' },
+                { value: 'bkash', label: '📱 bKash' },
+                { value: 'nagad', label: '📱 Nagad' },
+                { value: 'rocket', label: '🚀 Rocket' },
+                { value: 'sslcommerz', label: '🔒 SSL Commerz' },
+                { value: 'card', label: '💳 Card' },
+                { value: 'bank', label: '🏦 Bank' },
+                { value: 'member_credit', label: '📋 Credit' },
               ].map((method) => (
                 <button
                   key={method.value}
@@ -369,12 +373,20 @@ export default function POSPage() {
           </button>
 
           {lastOrder?.id && (
-            <button
-              onClick={() => window.open(`/dashboard/pos/receipt?id=${lastOrder.id}`, '_blank')}
-              className="w-full mt-2 py-2.5 border border-gray-300 text-gray-700 rounded-lg font-medium text-sm hover:bg-gray-50 transition"
-            >
-              Print Receipt
-            </button>
+            <>
+              <button
+                onClick={() => window.open(`/dashboard/pos/receipt?id=${lastOrder.id}`, '_blank')}
+                className="w-full mt-2 py-2.5 bg-blue-600 text-white rounded-lg font-medium text-sm hover:bg-blue-700 transition"
+              >
+                🖨️ Print Receipt / Voucher
+              </button>
+              <button
+                onClick={() => window.open(`/pos/orders/${lastOrder.id}/boucher`, '_blank')}
+                className="w-full mt-2 py-2.5 border border-gray-300 text-gray-700 rounded-lg font-medium text-sm hover:bg-gray-50 transition"
+              >
+                📄 Print Boucher
+              </button>
+            </>
           )}
         </Card>
       </div>

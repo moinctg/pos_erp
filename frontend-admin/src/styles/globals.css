@@ -2,107 +2,196 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
-    --radius: 0.5rem;
-  }
+@import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap');
+
+:root {
+  --color-primary: #15803D;
+  --color-primary-hover: #166534;
+  --color-secondary: #F7941D;
+  --color-secondary-hover: #EA580C;
+  --color-accent: #FFB347;
+  --color-success: #22C55E;
+  --color-warning: #F59E0B;
+  --color-danger: #EF4444;
+  --color-info: #3B82F6;
+  --color-bg: #F8FAFC;
+  --color-surface: #FFFFFF;
+  --color-text: #1F2937;
+  --color-text-secondary: #6B7280;
+  --color-border: #E5E7EB;
+  --radius: 1rem;
 }
 
 * {
-  border-color: hsl(var(--border));
+  border-color: var(--color-border);
 }
 
 body {
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
+  font-family: 'Hind Siliguri', sans-serif;
+  background: var(--color-bg);
+  color: var(--color-text);
 }
 
-/* ---------- Shared design system ---------- */
 @layer components {
-  /* Form controls (fixes undefined .input-field used across forms) */
   .input-field {
-    @apply w-full px-3 py-2 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 shadow-sm
-      placeholder:text-gray-400 outline-none transition
-      focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30
-      disabled:cursor-not-allowed disabled:bg-gray-100;
+    @apply w-full rounded-xl border px-4 py-3 outline-none transition
+      focus:border-[var(--color-primary)] focus:ring-2 focus:ring-[var(--color-primary)]/20;
+    border-color: var(--color-border);
+    background: var(--color-surface);
   }
   .input-field-lg {
-    @apply w-full px-4 py-2.5 text-sm rounded-lg border border-gray-300 bg-white text-gray-900 shadow-sm
-      placeholder:text-gray-400 outline-none transition
-      focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30
-      disabled:cursor-not-allowed disabled:bg-gray-100;
+    @apply w-full rounded-xl border px-4 py-3.5 outline-none transition text-base
+      focus:border-[var(--color-primary)] focus:ring-2 focus:ring-[var(--color-primary)]/20;
+    border-color: var(--color-border);
+    background: var(--color-surface);
   }
   .field-label {
-    @apply block text-sm font-medium text-gray-700 mb-1;
+    @apply block text-sm font-medium mb-1;
+    color: var(--color-text);
   }
 
-  /* Buttons */
   .btn {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium
-      transition disabled:opacity-50 disabled:cursor-not-allowed select-none;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 font-semibold transition-all duration-300
+      disabled:opacity-50 disabled:cursor-not-allowed select-none;
   }
-  .btn-primary { @apply bg-blue-600 text-white shadow-sm hover:bg-blue-700; }
-  .btn-secondary { @apply bg-white text-gray-700 border border-gray-300 hover:bg-gray-50; }
-  .btn-success { @apply bg-green-600 text-white shadow-sm hover:bg-green-700; }
-  .btn-danger { @apply bg-red-600 text-white shadow-sm hover:bg-red-700; }
-  .btn-ghost { @apply text-gray-600 hover:bg-gray-100; }
+  .btn-primary {
+    @apply text-white;
+    background: var(--color-primary);
+  }
+  .btn-primary:hover {
+    background: var(--color-primary-hover);
+  }
+  .btn-secondary {
+    @apply text-white;
+    background: var(--color-secondary);
+  }
+  .btn-secondary:hover {
+    background: var(--color-secondary-hover);
+  }
+  .btn-outline {
+    @apply border;
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+  .btn-outline:hover {
+    background: var(--color-primary);
+    color: white;
+  }
+  .btn-success {
+    @apply text-white;
+    background: var(--color-success);
+  }
+  .btn-success:hover {
+    @apply bg-green-700;
+  }
+  .btn-danger {
+    @apply text-white;
+    background: var(--color-danger);
+  }
+  .btn-danger:hover {
+    @apply bg-red-700;
+  }
+  .btn-ghost {
+    color: var(--color-text-secondary);
+  }
+  .btn-ghost:hover {
+    background: #F1F5F9;
+  }
 
-  /* Badges */
   .badge {
-    @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap;
+    @apply inline-flex items-center rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap;
   }
-  .badge-green { @apply bg-green-100 text-green-800; }
-  .badge-blue { @apply bg-blue-100 text-blue-800; }
-  .badge-yellow { @apply bg-yellow-100 text-yellow-800; }
-  .badge-red { @apply bg-red-100 text-red-800; }
-  .badge-gray { @apply bg-gray-100 text-gray-600; }
+  .badge-success {
+    background: #DCFCE7;
+    color: #166534;
+  }
+  .badge-warning {
+    background: #FEF3C7;
+    color: #92400E;
+  }
+  .badge-danger {
+    background: #FEE2E2;
+    color: #991B1B;
+  }
+  .badge-info {
+    background: #DBEAFE;
+    color: #1E40AF;
+  }
+  .badge-gray {
+    background: #F3F4F6;
+    color: #4B5563;
+  }
 
-  /* Tables */
   .data-table { @apply w-full text-sm; }
-  .data-table thead th {
-    @apply text-left px-4 py-3 font-medium text-gray-600 bg-gray-50 border-b border-gray-200;
+  .data-table thead {
+    background: var(--color-primary);
+    color: white;
   }
-  .data-table tbody td { @apply px-4 py-3 border-b border-gray-100; }
-  .data-table tbody tr { @apply transition-colors; }
-  .data-table tbody tr:hover { @apply bg-gray-50; }
-  .data-table tbody tr:nth-child(even) { @apply bg-gray-50/40; }
+  .data-table thead th {
+    @apply text-left p-4 font-medium;
+  }
+  .data-table tbody td {
+    @apply p-4;
+  }
+  .data-table tbody tr {
+    @apply border-b transition-colors;
+    border-color: var(--color-border);
+  }
+  .data-table tbody tr:hover {
+    background: #DCFCE7;
+  }
+  .data-table tbody tr:nth-child(even) {
+    background: #F0FDF4;
+  }
 
-  /* Stat / metric cards */
-  .stat-card { @apply bg-white rounded-xl border border-gray-100 shadow-sm p-5 transition hover:shadow-md; }
-  .stat-label { @apply text-xs font-medium text-gray-500 uppercase tracking-wide; }
-  .stat-value { @apply text-2xl font-bold text-gray-900 mt-1; }
-  .stat-icon { @apply w-10 h-10 rounded-lg flex items-center justify-center; }
+  .stat-card {
+    @apply rounded-2xl p-6 shadow-sm border transition-all duration-300;
+    background: var(--color-surface);
+    border-color: var(--color-border);
+  }
+  .stat-card:hover {
+    @apply shadow-md;
+  }
+  .stat-label {
+    @apply text-sm;
+    color: var(--color-text-secondary);
+  }
+  .stat-value {
+    @apply text-4xl font-bold;
+    color: var(--color-primary);
+  }
+  .stat-icon {
+    @apply flex h-14 w-14 items-center justify-center rounded-full;
+    background: #DCFCE7;
+  }
 
-  .card-hover { @apply transition hover:shadow-md hover:-translate-y-0.5; }
+  .card-hover {
+    @apply transition-all duration-300;
+  }
+  .card-hover:hover {
+    @apply shadow-md;
+    transform: translateY(-2px);
+  }
 
-  /* Automatic table styling for tables inside scroll containers (most data tables) */
   .overflow-x-auto > table,
   .overflow-x-auto table {
     @apply w-full text-sm;
   }
+  .overflow-x-auto thead {
+    background: var(--color-primary);
+    color: white;
+  }
   .overflow-x-auto thead th {
-    @apply text-left px-4 py-3 font-medium text-gray-600 bg-gray-50 border-b border-gray-200 whitespace-nowrap;
+    @apply text-left px-4 py-3 font-medium whitespace-nowrap;
   }
   .overflow-x-auto tbody td {
-    @apply px-4 py-3 border-b border-gray-100;
+    @apply px-4 py-3;
+    border-color: var(--color-border);
   }
-  .overflow-x-auto tbody tr { @apply transition-colors; }
-  .overflow-x-auto tbody tr:hover { @apply bg-gray-50; }
+  .overflow-x-auto tbody tr {
+    @apply transition-colors;
+  }
+  .overflow-x-auto tbody tr:hover {
+    background: #DCFCE7;
+  }
 }

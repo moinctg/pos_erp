@@ -95,6 +95,19 @@ export const storeAPI = {
     nonCompliant: (year?: number, month?: number) =>
       api.get('/members/monthly-obligation/non-compliant', { params: { year, month } }),
   },
+  categories: {
+    list: (params?: any) => api.get('/products/categories', { params }),
+  },
+  coupons: {
+    list: () => api.get('/coupons/', { params: { is_active: true } }),
+    validate: (code: string, cartTotal?: number) =>
+      api.get('/coupons/validate', { params: { code, cart_total: cartTotal || 0 } }),
+  },
+  notifications: {
+    list: (params?: any) => api.get('/crm/notifications', { params }),
+    markRead: (id: string) => api.put(`/crm/notifications/${id}/read`),
+    unreadCount: () => api.get('/crm/notifications/unread-count'),
+  },
 }
 
 export interface Product {

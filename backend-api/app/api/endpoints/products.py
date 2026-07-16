@@ -12,7 +12,7 @@ from app.models.product import Product, ProductVariant, Category, SubCategory, B
 from app.models.user import User
 from app.schemas.product import (
     ProductCreate, ProductUpdate, ProductResponse, ProductListResponse,
-    CategoryCreate, CategoryResponse, CategoryListResponse,
+    CategoryCreate, CategoryUpdate, CategoryResponse, CategoryListResponse,
     BrandCreate, BrandResponse,
     UnitCreate, UnitResponse,
     VariantCreate, VariantResponse,
@@ -292,6 +292,27 @@ async def delete_variant(
     await db.delete(variant)
     await db.flush()
     return {"message": "Variant deleted"}
+
+
+@router.put("/categories/{category_id}", response_model=CategoryResponse)
+async def update_category(
+    category_id: str,
+    data: CategoryUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("category:write")),
+):
+    result = await db.execute(select(Category).where(Category.id == category_id))
+    category = result.scalar_one_or_none()
+    if not category:
+        raise HTTPException(status_code=404, detail="Category not found")
+    update_data = data.model_dump(exclude_unset=True)
+    if "name" in update_data:
+        update_data["slug"] = slugify(update_data["name"])
+    for key, value in update_data.items():
+        setattr(category, key, value)
+    await db.flush()
+    await db.refresh(category)
+    return category
 
 
 @router.delete("/categories/{category_id}")

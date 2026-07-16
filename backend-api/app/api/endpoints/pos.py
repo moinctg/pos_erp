@@ -192,6 +192,7 @@ async def create_order(
     order.payment_method = data.payment_method
     order.payment_status = PaymentStatus.PAID
     order.paid_amount = order.total_amount
+    order.change_amount = data.cash_received - order.total_amount if data.cash_received and data.payment_method == "cash" else 0.0
     order.status = OrderStatus.COMPLETED
     order.completed_at = datetime.now(timezone.utc)
 
@@ -442,6 +443,25 @@ async def list_held_orders(
         }
         for o in orders
     ]
+
+
+@router.post("/orders/{order_id}/cancel")
+async def cancel_order(
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("pos:write")),
+):
+    result = await db.execute(
+        select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status in (OrderStatus.CANCELLED, OrderStatus.COMPLETED):
+        raise HTTPException(status_code=400, detail=f"Order is already {order.status.value}")
+    order.status = OrderStatus.CANCELLED
+    await db.flush()
+    return {"message": "Order cancelled", "order_number": order.order_number}
 
 
 @router.post("/split-payment/{order_id}")
