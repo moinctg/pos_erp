@@ -2,6 +2,7 @@ import io
 import logging
 import pyotp
 import qrcode
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,7 +43,7 @@ async def login(request: LoginRequest, req: Request, db: AsyncSession = Depends(
     access_token = create_access_token({"sub": str(user.id), "role": user.role.value})
     refresh_token = create_refresh_token({"sub": str(user.id)})
 
-    user.last_login = None
+    user.last_login = datetime.now(timezone.utc)
     await log_audit(db, AuditAction.LOGIN, "auth", resource_id=str(user.id), username=user.username, request=req, details="Successful login")
 
     return TokenResponse(access_token=access_token, refresh_token=refresh_token)
@@ -70,7 +71,7 @@ async def login_mfa(request: MFALoginRequest, req: Request, db: AsyncSession = D
     access_token = create_access_token({"sub": str(user.id), "role": user.role.value})
     refresh_token = create_refresh_token({"sub": str(user.id)})
 
-    user.last_login = None
+    user.last_login = datetime.now(timezone.utc)
     await log_audit(db, AuditAction.LOGIN, "auth", resource_id=str(user.id), username=user.username, request=req, details="Successful MFA login")
 
     return TokenResponse(access_token=access_token, refresh_token=refresh_token)
@@ -102,8 +103,12 @@ async def register(user_data: UserCreate, req: Request, db: AsyncSession = Depen
 
 
 @router.post("/refresh", response_model=TokenResponse)
-async def refresh_token(refresh_token: str, db: AsyncSession = Depends(get_db)):
-    payload = decode_token(refresh_token)
+async def refresh_token(body: dict, db: AsyncSession = Depends(get_db)):
+    token = body.get("refresh_token")
+    if not token:
+        raise HTTPException(status_code=400, detail="refresh_token is required")
+    
+    payload = decode_token(token)
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(status_code=401, detail="Invalid refresh token")

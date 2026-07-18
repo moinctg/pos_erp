@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
+import SEOHead from '@/components/SEOHead'
 import { storeAPI } from '@/lib/api'
 import { formatCurrency, getCart, saveCart, getMemberToken, getMemberData } from '@/lib/utils'
 import { ShoppingCart, Heart, Search, Filter, Grid, List, Star } from 'lucide-react'
@@ -57,6 +58,11 @@ export default function ProductsPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      <SEOHead
+        title="সব প্রোডাক্ট"
+        description="বারাকাহ ক্লাউড মার্টে সব প্রোডাক্ট ব্রাউজ করুন। গ্রোসারি, সবজি, মাছ, মাংস, দুগ্ধ ও প্রয়োজনীয় সামগ্রী।"
+        type="website"
+      />
       <Header />
       <div className="max-w-7xl mx-auto px-4 py-6">
         <div className="flex flex-col md:flex-row gap-6">

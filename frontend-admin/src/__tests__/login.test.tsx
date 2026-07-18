@@ -17,7 +17,7 @@ vi.mock('sonner', () => ({
 describe('LoginPage', () => {
   it('renders login form', () => {
     render(<LoginPage />)
-    expect(screen.getByText('POS ERP')).toBeInTheDocument()
+    expect(screen.getAllByText('Barakah Cloud ERP').length).toBeGreaterThan(0)
     expect(screen.getByPlaceholderText('Enter username')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('Enter password')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument()
@@ -34,7 +34,7 @@ describe('LoginPage', () => {
 
   it('has link to MFA flow', () => {
     render(<LoginPage />)
-    expect(screen.getByText('POS ERP')).toBeInTheDocument()
-    expect(screen.getByText('Cooperative Management System')).toBeInTheDocument()
+    expect(screen.getAllByText('Barakah Cloud ERP').length).toBeGreaterThan(0)
+    expect(screen.getByText('Management System')).toBeInTheDocument()
   })
 })

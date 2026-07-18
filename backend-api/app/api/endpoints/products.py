@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
@@ -13,7 +14,7 @@ from app.models.user import User
 from app.schemas.product import (
     ProductCreate, ProductUpdate, ProductResponse, ProductListResponse,
     CategoryCreate, CategoryUpdate, CategoryResponse, CategoryListResponse,
-    BrandCreate, BrandResponse,
+    BrandCreate, BrandUpdate, BrandResponse,
     UnitCreate, UnitResponse,
     VariantCreate, VariantResponse,
 )
@@ -69,6 +70,26 @@ async def create_brand(
 ):
     brand = Brand(**data.model_dump())
     db.add(brand)
+    await db.flush()
+    await db.refresh(brand)
+    return brand
+
+
+@router.put("/brands/{brand_id}", response_model=BrandResponse)
+async def update_brand(
+    brand_id: str,
+    data: BrandUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:write")),
+):
+    result = await db.execute(select(Brand).where(Brand.id == brand_id))
+    brand = result.scalar_one_or_none()
+    if not brand:
+        raise HTTPException(status_code=404, detail="Brand not found")
+
+    for key, val in data.model_dump(exclude_unset=True).items():
+        setattr(brand, key, val)
+
     await db.flush()
     await db.refresh(brand)
     return brand
@@ -171,14 +192,26 @@ async def create_product(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("product:write")),
 ):
-    existing = await db.execute(select(Product).where(
-        (Product.sku == data.sku) | (Product.barcode == data.barcode)
-    ))
+    sku = data.sku
+    if not sku:
+        import time
+        sku = f"SKU-{int(time.time())}"
+        while True:
+            existing_sku = await db.execute(select(Product).where(Product.sku == sku))
+            if not existing_sku.scalar_one_or_none():
+                break
+            sku = f"SKU-{int(time.time())}-{uuid4().hex[:6]}"
+
+    conditions = [Product.sku == sku]
+    if data.barcode:
+        conditions.append(Product.barcode == data.barcode)
+    existing = await db.execute(select(Product).where(or_(*conditions)))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Product with this SKU or barcode already exists")
 
     product = Product(
         **data.model_dump(),
+        sku=sku,
         slug=slugify(data.name),
     )
     db.add(product)
@@ -467,3 +500,204 @@ async def upload_products_csv(
 
     await db.flush()
     return {"message": f"{created} products created", "errors": errors, "total_created": created, "total_errors": len(errors)}
+
+
+from app.services.storage import upload_image, delete_file, validate_image
+
+
+@router.post("/{product_id}/image")
+async def upload_product_image(
+    product_id: str,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:write")),
+):
+    result = await db.execute(select(Product).where(Product.id == product_id))
+    product = result.scalar_one_or_none()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    content = await file.read()
+    error = validate_image(file.content_type or "", len(content), file.filename or "")
+    if error:
+        raise HTTPException(status_code=400, detail=error)
+
+    if product.image:
+        await delete_file(product.image)
+
+    url = await upload_image(content, file.filename or "image.jpg", file.content_type or "image/jpeg", folder=f"products/{product_id}")
+    if not url:
+        raise HTTPException(status_code=500, detail="Failed to upload image")
+
+    product.image = url
+    await db.flush()
+    return {"image_url": url}
+
+
+@router.delete("/{product_id}/image")
+async def delete_product_image(
+    product_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:write")),
+):
+    result = await db.execute(select(Product).where(Product.id == product_id))
+    product = result.scalar_one_or_none()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    if product.image:
+        await delete_file(product.image)
+        product.image = None
+        await db.flush()
+
+    return {"message": "Product image deleted"}
+
+
+@router.post("/{product_id}/images")
+async def add_product_gallery_image(
+    product_id: str,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:write")),
+):
+    result = await db.execute(select(Product).where(Product.id == product_id))
+    product = result.scalar_one_or_none()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    current_images = json.loads(product.images) if product.images else []
+    if len(current_images) >= 10:
+        raise HTTPException(status_code=400, detail="Maximum 10 gallery images allowed")
+
+    content = await file.read()
+    error = validate_image(file.content_type or "", len(content), file.filename or "")
+    if error:
+        raise HTTPException(status_code=400, detail=error)
+
+    url = await upload_image(content, file.filename or "image.jpg", file.content_type or "image/jpeg", folder=f"products/{product_id}/gallery")
+    if not url:
+        raise HTTPException(status_code=500, detail="Failed to upload image")
+
+    current_images.append(url)
+    product.images = json.dumps(current_images)
+    await db.flush()
+    return {"images": current_images, "added": url}
+
+
+@router.delete("/{product_id}/images/{index}")
+async def delete_product_gallery_image(
+    product_id: str,
+    index: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:write")),
+):
+    result = await db.execute(select(Product).where(Product.id == product_id))
+    product = result.scalar_one_or_none()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    current_images = json.loads(product.images) if product.images else []
+    if index < 0 or index >= len(current_images):
+        raise HTTPException(status_code=400, detail="Invalid image index")
+
+    removed_url = current_images.pop(index)
+    await delete_file(removed_url)
+    product.images = json.dumps(current_images) if current_images else None
+    await db.flush()
+    return {"images": current_images, "removed_index": index}
+
+
+@router.post("/categories/{category_id}/image")
+async def upload_category_image(
+    category_id: str,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("category:write")),
+):
+    result = await db.execute(select(Category).where(Category.id == category_id))
+    category = result.scalar_one_or_none()
+    if not category:
+        raise HTTPException(status_code=404, detail="Category not found")
+
+    content = await file.read()
+    error = validate_image(file.content_type or "", len(content), file.filename or "")
+    if error:
+        raise HTTPException(status_code=400, detail=error)
+
+    if category.image:
+        await delete_file(category.image)
+
+    url = await upload_image(content, file.filename or "image.jpg", file.content_type or "image/jpeg", folder=f"categories/{category_id}")
+    if not url:
+        raise HTTPException(status_code=500, detail="Failed to upload image")
+
+    category.image = url
+    await db.flush()
+    return {"image_url": url}
+
+
+@router.delete("/categories/{category_id}/image")
+async def delete_category_image(
+    category_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("category:write")),
+):
+    result = await db.execute(select(Category).where(Category.id == category_id))
+    category = result.scalar_one_or_none()
+    if not category:
+        raise HTTPException(status_code=404, detail="Category not found")
+
+    if category.image:
+        await delete_file(category.image)
+        category.image = None
+        await db.flush()
+
+    return {"message": "Category image deleted"}
+
+
+@router.post("/brands/{brand_id}/image")
+async def upload_brand_image(
+    brand_id: str,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:write")),
+):
+    result = await db.execute(select(Brand).where(Brand.id == brand_id))
+    brand = result.scalar_one_or_none()
+    if not brand:
+        raise HTTPException(status_code=404, detail="Brand not found")
+
+    content = await file.read()
+    error = validate_image(file.content_type or "", len(content), file.filename or "")
+    if error:
+        raise HTTPException(status_code=400, detail=error)
+
+    if brand.image:
+        await delete_file(brand.image)
+
+    url = await upload_image(content, file.filename or "image.jpg", file.content_type or "image/jpeg", folder=f"brands/{brand_id}")
+    if not url:
+        raise HTTPException(status_code=500, detail="Failed to upload image")
+
+    brand.image = url
+    await db.flush()
+    return {"image_url": url}
+
+
+@router.delete("/brands/{brand_id}/image")
+async def delete_brand_image(
+    brand_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:write")),
+):
+    result = await db.execute(select(Brand).where(Brand.id == brand_id))
+    brand = result.scalar_one_or_none()
+    if not brand:
+        raise HTTPException(status_code=404, detail="Brand not found")
+
+    if brand.image:
+        await delete_file(brand.image)
+        brand.image = None
+        await db.flush()
+
+    return {"message": "Brand image deleted"}

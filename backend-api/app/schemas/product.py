@@ -1,13 +1,32 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional
 from datetime import datetime
 from uuid import UUID
 
 
 class CategoryCreate(BaseModel):
-    name: str
+    name: str = Field(..., min_length=1, max_length=200)
     description: Optional[str] = None
-    sort_order: int = 0
+    image: Optional[str] = None
+    icon: Optional[str] = Field(default=None, max_length=50)
+    color: Optional[str] = Field(default=None, max_length=20)
+    parent_id: Optional[str] = None
+    sort_order: int = Field(default=0, ge=0)
+    meta_title: Optional[str] = Field(default=None, max_length=200)
+    meta_description: Optional[str] = Field(default=None, max_length=500)
+
+
+class CategoryUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    description: Optional[str] = None
+    image: Optional[str] = None
+    icon: Optional[str] = Field(default=None, max_length=50)
+    color: Optional[str] = Field(default=None, max_length=20)
+    parent_id: Optional[str] = None
+    is_active: Optional[bool] = None
+    sort_order: Optional[int] = Field(default=None, ge=0)
+    meta_title: Optional[str] = Field(default=None, max_length=200)
+    meta_description: Optional[str] = Field(default=None, max_length=500)
 
 
 class CategoryResponse(BaseModel):
@@ -16,8 +35,13 @@ class CategoryResponse(BaseModel):
     slug: str
     description: Optional[str]
     image: Optional[str]
+    icon: Optional[str]
+    color: Optional[str]
+    parent_id: Optional[UUID]
     is_active: bool
     sort_order: int
+    meta_title: Optional[str]
+    meta_description: Optional[str]
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -29,14 +53,23 @@ class CategoryListResponse(BaseModel):
 
 
 class BrandCreate(BaseModel):
-    name: str
+    name: str = Field(..., min_length=1, max_length=200)
     description: Optional[str] = None
+    image: Optional[str] = None
+
+
+class BrandUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    description: Optional[str] = None
+    image: Optional[str] = None
+    is_active: Optional[bool] = None
 
 
 class BrandResponse(BaseModel):
     id: UUID
     name: str
     description: Optional[str]
+    image: Optional[str]
     is_active: bool
 
     model_config = {"from_attributes": True}
@@ -56,43 +89,128 @@ class UnitResponse(BaseModel):
 
 
 class ProductCreate(BaseModel):
-    sku: str
+    sku: Optional[str] = None
     barcode: Optional[str] = None
-    name: str
+    name: str = Field(..., min_length=1, max_length=500)
     description: Optional[str] = None
-    product_type: str = "grocery"
+    product_type: str = Field(default="grocery", max_length=50)
     category_id: Optional[str] = None
     subcategory_id: Optional[str] = None
     brand_id: Optional[str] = None
     unit_id: Optional[str] = None
-    purchase_price: float = 0.0
-    selling_price: float = 0.0
-    wholesale_price: Optional[float] = 0.0
-    member_price: Optional[float] = 0.0
-    discount_percent: float = 0.0
-    tax_percent: float = 0.0
-    min_stock_level: int = 0
-    max_stock_level: int = 0
+    purchase_price: float = Field(default=0.0, ge=0)
+    selling_price: float = Field(default=0.0, ge=0)
+    wholesale_price: Optional[float] = Field(default=0.0, ge=0)
+    member_price: Optional[float] = Field(default=0.0, ge=0)
+    discount_percent: float = Field(default=0.0, ge=0, le=100)
+    tax_percent: float = Field(default=0.0, ge=0, le=100)
+    min_stock_level: int = Field(default=0, ge=0)
+    max_stock_level: int = Field(default=0, ge=0)
+    reorder_point: int = Field(default=0, ge=0)
+    reorder_quantity: int = Field(default=0, ge=0)
     has_expiry: bool = False
-    weight: Optional[float] = None
+    has_serial: bool = False
+    has_batch: bool = False
+    is_digital: bool = False
+    weight: Optional[float] = Field(default=None, ge=0)
     weight_unit: Optional[str] = None
+    length: Optional[float] = Field(default=None, ge=0)
+    width: Optional[float] = Field(default=None, ge=0)
+    height: Optional[float] = Field(default=None, ge=0)
+    dimension_unit: Optional[str] = None
+    hs_code: Optional[str] = Field(default=None, max_length=20)
+    origin_country: Optional[str] = Field(default=None, max_length=100)
+    shelf_life_days: Optional[int] = Field(default=None, ge=0)
+    storage_instructions: Optional[str] = None
+    nutritional_info: Optional[str] = None
+    ingredients: Optional[str] = None
+    barcode_type: Optional[str] = Field(default="EAN13", max_length=20)
+    moq: int = Field(default=1, ge=0)
+    meta_title: Optional[str] = Field(default=None, max_length=200)
+    meta_description: Optional[str] = Field(default=None, max_length=500)
+    tags: Optional[str] = None
+    image: Optional[str] = None
+    images: Optional[list[str]] = None
+
+    def model_post_init(self, __context):
+        if self.category_id == "":
+            self.category_id = None
+        if self.subcategory_id == "":
+            self.subcategory_id = None
+        if self.brand_id == "":
+            self.brand_id = None
+        if self.unit_id == "":
+            self.unit_id = None
+        if self.barcode == "":
+            self.barcode = None
+        if self.weight_unit == "":
+            self.weight_unit = None
+        if self.dimension_unit == "":
+            self.dimension_unit = None
+        if self.origin_country == "":
+            self.origin_country = None
 
 
 class ProductUpdate(BaseModel):
-    name: Optional[str] = None
+    name: Optional[str] = Field(default=None, min_length=1, max_length=500)
+    sku: Optional[str] = None
+    barcode: Optional[str] = None
     description: Optional[str] = None
-    product_type: Optional[str] = None
+    product_type: Optional[str] = Field(default=None, max_length=50)
     category_id: Optional[str] = None
     brand_id: Optional[str] = None
     unit_id: Optional[str] = None
-    purchase_price: Optional[float] = None
-    selling_price: Optional[float] = None
-    wholesale_price: Optional[float] = None
-    member_price: Optional[float] = None
-    discount_percent: Optional[float] = None
-    min_stock_level: Optional[int] = None
-    max_stock_level: Optional[int] = None
+    purchase_price: Optional[float] = Field(default=None, ge=0)
+    selling_price: Optional[float] = Field(default=None, ge=0)
+    wholesale_price: Optional[float] = Field(default=None, ge=0)
+    member_price: Optional[float] = Field(default=None, ge=0)
+    discount_percent: Optional[float] = Field(default=None, ge=0, le=100)
+    tax_percent: Optional[float] = Field(default=None, ge=0, le=100)
+    min_stock_level: Optional[int] = Field(default=None, ge=0)
+    max_stock_level: Optional[int] = Field(default=None, ge=0)
+    reorder_point: Optional[int] = Field(default=None, ge=0)
+    reorder_quantity: Optional[int] = Field(default=None, ge=0)
     is_active: Optional[bool] = None
+    is_featured: Optional[bool] = None
+    has_expiry: Optional[bool] = None
+    has_serial: Optional[bool] = None
+    has_batch: Optional[bool] = None
+    is_digital: Optional[bool] = None
+    weight: Optional[float] = Field(default=None, ge=0)
+    weight_unit: Optional[str] = None
+    length: Optional[float] = Field(default=None, ge=0)
+    width: Optional[float] = Field(default=None, ge=0)
+    height: Optional[float] = Field(default=None, ge=0)
+    dimension_unit: Optional[str] = None
+    hs_code: Optional[str] = Field(default=None, max_length=20)
+    origin_country: Optional[str] = Field(default=None, max_length=100)
+    shelf_life_days: Optional[int] = Field(default=None, ge=0)
+    storage_instructions: Optional[str] = None
+    nutritional_info: Optional[str] = None
+    ingredients: Optional[str] = None
+    barcode_type: Optional[str] = Field(default=None, max_length=20)
+    moq: Optional[int] = Field(default=None, ge=0)
+    meta_title: Optional[str] = Field(default=None, max_length=200)
+    meta_description: Optional[str] = Field(default=None, max_length=500)
+    tags: Optional[str] = None
+    image: Optional[str] = None
+    images: Optional[list[str]] = None
+
+    def model_post_init(self, __context):
+        if self.category_id == "":
+            self.category_id = None
+        if self.brand_id == "":
+            self.brand_id = None
+        if self.unit_id == "":
+            self.unit_id = None
+        if self.barcode == "":
+            self.barcode = None
+        if self.weight_unit == "":
+            self.weight_unit = None
+        if self.dimension_unit == "":
+            self.dimension_unit = None
+        if self.origin_country == "":
+            self.origin_country = None
 
 
 class ProductResponse(BaseModel):
@@ -117,8 +235,30 @@ class ProductResponse(BaseModel):
     is_active: bool
     has_expiry: bool
     image: Optional[str] = None
+    images: Optional[list[str]] = None
     weight: Optional[float]
     weight_unit: Optional[str]
+    vat_amount: Optional[float] = None
+    reorder_point: Optional[int] = None
+    reorder_quantity: Optional[int] = None
+    is_digital: Optional[bool] = None
+    has_serial: Optional[bool] = None
+    has_batch: Optional[bool] = None
+    length: Optional[float] = None
+    width: Optional[float] = None
+    height: Optional[float] = None
+    dimension_unit: Optional[str] = None
+    hs_code: Optional[str] = None
+    origin_country: Optional[str] = None
+    shelf_life_days: Optional[int] = None
+    storage_instructions: Optional[str] = None
+    nutritional_info: Optional[str] = None
+    ingredients: Optional[str] = None
+    barcode_type: Optional[str] = None
+    moq: Optional[int] = None
+    meta_title: Optional[str] = None
+    meta_description: Optional[str] = None
+    tags: Optional[str] = None
     created_at: datetime
     category: Optional[CategoryResponse] = None
     brand: Optional[BrandResponse] = None
@@ -150,6 +290,7 @@ class VariantCreate(BaseModel):
     member_price: Optional[float] = 0.0
     wholesale_price: Optional[float] = 0.0
     quantity: float = 0.0
+    image: Optional[str] = None
     sort_order: int = 0
 
 

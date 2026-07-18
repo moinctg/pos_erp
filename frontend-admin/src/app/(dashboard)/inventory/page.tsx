@@ -80,7 +80,7 @@ const { data: warehouses } = useQuery({
 
   const { data: products } = useQuery({
     queryKey: ['products-list'],
-    queryFn: () => productsAPI.list({ size: 200 }).then((r) => r.data),
+    queryFn: () => productsAPI.list({ size: 100 }).then((r) => r.data),
   })
 
   return (
@@ -481,7 +481,7 @@ const { data: warehouses } = useQuery({
 function WarehouseManager({ warehouses }: { warehouses: any }) {
    const queryClient = useQueryClient()
    const [showForm, setShowForm] = useState(false)
-  const [formData, setFormData] = useState({ name: '', code: '', location: '' })
+   const [formData, setFormData] = useState({ name: '', code: '', location: '', address: '', city: '', contact_person: '', contact_phone: '', capacity: 0, is_default: false })
 
   const createMutation = useMutation({
     mutationFn: (data: any) => inventoryAPI.warehouses.create(data),
@@ -515,6 +515,35 @@ function WarehouseManager({ warehouses }: { warehouses: any }) {
             <label className="block text-xs font-medium text-gray-700 mb-1">Location</label>
             <input type="text" value={formData.location} onChange={(e) => setFormData({ ...formData, location: e.target.value })}
               className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">City</label>
+            <input type="text" value={formData.city} onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+              className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+          </div>
+          <div className="md:col-span-2">
+            <label className="block text-xs font-medium text-gray-700 mb-1">Address</label>
+            <input type="text" value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+              className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">Contact Person</label>
+            <input type="text" value={formData.contact_person} onChange={(e) => setFormData({ ...formData, contact_person: e.target.value })}
+              className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">Contact Phone</label>
+            <input type="text" value={formData.contact_phone} onChange={(e) => setFormData({ ...formData, contact_phone: e.target.value })}
+              className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">Capacity</label>
+            <input type="number" value={formData.capacity || ''} onChange={(e) => setFormData({ ...formData, capacity: +e.target.value })}
+              className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="0" />
+          </div>
+          <div className="flex items-center gap-2">
+            <input type="checkbox" checked={formData.is_default} onChange={(e) => setFormData({ ...formData, is_default: e.target.checked })} className="rounded" />
+            <label className="text-sm text-gray-700">Default Warehouse</label>
           </div>
           <div className="flex items-end gap-2">
             <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm">Save</button>

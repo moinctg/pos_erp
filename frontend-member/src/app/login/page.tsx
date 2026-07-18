@@ -40,8 +40,8 @@ export default function LoginPage() {
       <div className="max-w-md mx-auto px-4 py-12">
         <div className="bg-white rounded-2xl border shadow-sm p-6 md:p-8">
           <div className="text-center mb-6">
-            <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
-              <User className="w-8 h-8 text-blue-600" />
+            <div className="w-16 h-16 bg-primary-100 rounded-full flex items-center justify-center mx-auto mb-4">
+              <User className="w-8 h-8 text-primary-600" />
             </div>
             <h1 className="text-xl font-bold text-gray-900">Member Login</h1>
             <p className="text-sm text-gray-500 mt-1">Sign in to access member pricing & orders</p>
@@ -52,7 +52,7 @@ export default function LoginPage() {
               <div className="relative">
                 <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                 <input type="tel" value={phone} onChange={e => setPhone(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                  className="input-field pl-10"
                   placeholder="01XXXXXXXXX" required />
               </div>
             </div>
@@ -61,24 +61,24 @@ export default function LoginPage() {
               <div className="relative">
                 <CreditCard className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                 <input type="text" value={membershipNumber} onChange={e => setMembershipNumber(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                  className="input-field pl-10"
                   placeholder="Enter membership number" required />
               </div>
             </div>
             <button type="submit" disabled={loading}
-              className="w-full flex items-center justify-center gap-2 py-2.5 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition disabled:opacity-50">
+              className="w-full btn-primary disabled:opacity-50">
               {loading ? 'Signing in...' : 'Sign In'} <ArrowRight className="w-4 h-4" />
             </button>
           </form>
 
           <p className="text-xs text-gray-400 text-center mt-4">
             Wrong account type?{' '}
-            <Link href="/customer/login" className="text-green-600 hover:underline">Customer login</Link>
+            <Link href="/customer/login" className="text-primary-600 hover:underline">Customer login</Link>
           </p>
 
           <p className="text-xs text-gray-400 text-center mt-2">
             Not a member yet?{' '}
-            <Link href="/register" className="text-blue-600 hover:underline">Register as member</Link>
+            <Link href="/register" className="text-primary-600 hover:underline">Register as member</Link>
           </p>
         </div>
       </div>

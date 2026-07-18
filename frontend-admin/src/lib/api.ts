@@ -232,16 +232,35 @@ export const paymentsAPI = {
     api.post('/payments/initiate', { order_id: orderId, gateway }),
   gateways: () => api.get('/payments/gateways'),
   transactions: (params?: any) => api.get('/payments/transactions', { params }),
+  banglaQR: {
+    initiate: (orderId: string) =>
+      api.post('/payments/bangla-qr/initiate', { order_id: orderId, gateway: 'bangla_qr' }),
+    status: (trxId: string) => api.get(`/payments/bangla-qr/status/${trxId}`),
+  },
+  paymentStatus: (trxId: string) => api.get(`/payments/status/${trxId}`),
 }
 
 export const reportsAPI = {
   salesSummary: (params?: any) => api.get('/reports/sales/summary', { params }),
   salesByPayment: (params?: any) => api.get('/reports/sales/by-payment', { params }),
+  salesDateWise: (params: any) => api.get('/reports/sales/date-wise', { params }),
+  salesHourly: (params?: any) => api.get('/reports/sales/hourly', { params }),
   topSellingProducts: (params?: any) => api.get('/reports/products/top-selling', { params }),
+  productSales: (params: any) => api.get('/reports/products/sales', { params }),
   productsByCategory: () => api.get('/reports/products/by-category'),
+  categorySales: (params: any) => api.get('/reports/categories/sales', { params }),
+  memberPurchases: (params?: any) => api.get('/reports/members/purchases', { params }),
   memberSummary: () => api.get('/reports/members/summary'),
   topMembers: (params?: any) => api.get('/reports/members/top', { params }),
   inventorySummary: () => api.get('/reports/inventory/summary'),
+  stockMovements: (params?: any) => api.get('/reports/inventory/stock-movements', { params }),
+  lowStockProducts: (params?: any) => api.get('/reports/products/low-stock', { params }),
+  expiringProducts: (params?: any) => api.get('/reports/products/expiring', { params }),
+  purchaseSummary: (params?: any) => api.get('/reports/purchases/summary', { params }),
+  purchasesByVendor: (params?: any) => api.get('/reports/purchases/by-vendor', { params }),
+  profitLoss: (params: any) => api.get('/reports/profit-loss', { params }),
+  cashierPerformance: (params?: any) => api.get('/reports/cashier/performance', { params }),
+  dailyComparison: () => api.get('/reports/daily-comparison'),
 }
 
 export const companiesAPI = {

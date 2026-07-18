@@ -37,8 +37,7 @@ async def main():
             print(f"{len(existing_wh)} warehouses already exist")
 
         # Check if any vendors need vendor_code update (vendor_code is None)
-        from sqlalchemy import null
-        res = await db.execute(select(Vendor).where(Vendor.vendor_code.is_(null)))
+        res = await db.execute(select(Vendor).where(Vendor.vendor_code.is_(None)))
         vendors_needing_update = res.scalars().all()
         
         if vendors_needing_update:

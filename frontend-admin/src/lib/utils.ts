@@ -9,7 +9,8 @@ export function formatCurrency(amount: number): string {
   return `৳${amount.toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
-export function formatDate(date: string | Date): string {
+export function formatDate(date: string | Date | null | undefined): string {
+  if (date == null) return ''
   return new Intl.DateTimeFormat('en-BD', {
     year: 'numeric',
     month: 'short',

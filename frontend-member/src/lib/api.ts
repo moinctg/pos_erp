@@ -103,6 +103,22 @@ export const storeAPI = {
     validate: (code: string, cartTotal?: number) =>
       api.get('/coupons/validate', { params: { code, cart_total: cartTotal || 0 } }),
   },
+  payments: {
+    initiate: (orderId: string, gateway: string) =>
+      api.post('/payments/initiate', { order_id: orderId, gateway }),
+    fakeSimulate: (orderId: string, gateway: string) =>
+      api.post('/payments/fake-simulate', { order_id: orderId, gateway }),
+    gateways: () => api.get('/payments/gateways'),
+    getTransaction: (trxId: string) => api.get(`/payments/transactions/${trxId}`),
+    getInvoice: (orderId: string) => api.get(`/payments/${orderId}/invoice`),
+    getInvoicePdf: (orderId: string) => api.get(`/payments/${orderId}/invoice/pdf`, { responseType: 'blob' }),
+    banglaQR: {
+      initiate: (orderId: string) =>
+        api.post('/payments/bangla-qr/initiate', { order_id: orderId, gateway: 'bangla_qr' }),
+      status: (trxId: string) => api.get(`/payments/bangla-qr/status/${trxId}`),
+    },
+    paymentStatus: (trxId: string) => api.get(`/payments/status/${trxId}`),
+  },
   notifications: {
     list: (params?: any) => api.get('/crm/notifications', { params }),
     markRead: (id: string) => api.put(`/crm/notifications/${id}/read`),
@@ -135,6 +151,8 @@ export interface Product {
 export interface Category {
   id: string
   name: string
+  slug: string
+  image_url?: string
   subcategories?: { id: string; name: string }[]
 }
 

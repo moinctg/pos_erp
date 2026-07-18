@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     MINIO_ENDPOINT: str = "localhost:9000"
     MINIO_ACCESS_KEY: str = "minioadmin"
     MINIO_SECRET_KEY: str = "minioadmin"
+    MINIO_BUCKET_PRODUCTS: str = "product-images"
     RABBITMQ_URL: str = "amqp://guest:guest@localhost:5672/"
     ELASTICSEARCH_URL: str = "http://localhost:9200"
 
@@ -78,6 +79,10 @@ class Settings(BaseSettings):
 
     # ROCKET
     ROCKET_LIVE: bool = False
+
+    # BANGLA QR (via SSLCommerz)
+    BANGLA_QR_ENABLED: bool = True
+    BANGLA_QR_EXPIRY_MINUTES: int = 15
 
     # Payment URLs
     PAYMENT_BASE_URL: str = "http://localhost:3001"

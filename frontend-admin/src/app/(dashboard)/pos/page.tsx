@@ -6,7 +6,8 @@ import { productsAPI, posAPI, membersAPI } from '@/lib/api'
 import { formatCurrency } from '@/lib/utils'
 import { Card } from '@/components/ui/Card'
 import { toast } from 'sonner'
-import { Search, Trash2, Plus, Minus, User, Barcode, ShoppingCart } from 'lucide-react'
+import { Search, Trash2, Plus, Minus, User, Barcode, ShoppingCart, QrCode } from 'lucide-react'
+import BanglaQRPayment from '@/components/BanglaQRPayment'
 
 interface CartItem {
   product_id: string
@@ -32,6 +33,15 @@ export default function POSPage() {
   const [scannerActive, setScannerActive] = useState(true)
   const [lastScan, setLastScan] = useState('')
   const [lastOrder, setLastOrder] = useState<any>(null)
+  const [showBanglaQR, setShowBanglaQR] = useState(false)
+  const [banglaQRAmount, setBanglaQRAmount] = useState(0)
+  const [banglaQROrderId, setBanglaQROrderId] = useState('')
+  const [showCustomerInfo, setShowCustomerInfo] = useState(false)
+  const [customerInfo, setCustomerInfo] = useState({
+    name: '', phone: '', email: '', address: '',
+    birthday: '', gender: '', notes: '',
+  })
+  const [cashReceived, setCashReceived] = useState(0)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -159,11 +169,23 @@ export default function POSPage() {
       toast.error('Cart is empty')
       return
     }
-    createOrderMutation.mutate({
+
+    if (paymentMethod === 'cash' && cashReceived < total) {
+      toast.error('Insufficient cash received')
+      return
+    }
+
+    const orderData = {
       order_type: 'pos',
       member_id: memberInfo?.id || null,
-      customer_name: memberInfo?.full_name || 'Walk-in Customer',
-      payment_method: paymentMethod,
+      customer_name: customerInfo.name || memberInfo?.full_name || 'Walk-in Customer',
+      customer_phone: customerInfo.phone || memberInfo?.phone || null,
+      customer_email: customerInfo.email || null,
+      customer_address: customerInfo.address || null,
+      customer_birthday: customerInfo.birthday || null,
+      customer_gender: customerInfo.gender || null,
+      customer_notes: customerInfo.notes || null,
+      payment_method: paymentMethod === 'bangla_qr' ? 'mobile_banking' : paymentMethod,
       items: cart.map((item) => ({
         product_id: item.product_id,
         quantity: item.quantity,
@@ -171,7 +193,20 @@ export default function POSPage() {
         discount_percent: item.discount_percent,
         is_member_price: item.is_member_price,
       })),
-    })
+    }
+
+    if (paymentMethod === 'bangla_qr') {
+      createOrderMutation.mutate(orderData, {
+        onSuccess: (res: any) => {
+          setBanglaQROrderId(res.data.id)
+          setBanglaQRAmount(total)
+          setShowBanglaQR(true)
+        }
+      })
+      return
+    }
+
+    createOrderMutation.mutate(orderData)
   }
 
   return (
@@ -336,6 +371,33 @@ export default function POSPage() {
             </div>
           </div>
 
+          <button
+            onClick={() => setShowCustomerInfo(!showCustomerInfo)}
+            className="w-full mt-4 py-2 border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition flex items-center justify-center gap-2"
+          >
+            <User className="w-4 h-4" />
+            {showCustomerInfo ? 'Hide' : 'Add'} Customer Info
+          </button>
+
+          {showCustomerInfo && (
+            <div className="mt-3 space-y-2">
+              <input type="text" placeholder="Name" value={customerInfo.name} onChange={(e) => setCustomerInfo(p => ({ ...p, name: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" />
+              <input type="text" placeholder="Phone" value={customerInfo.phone} onChange={(e) => setCustomerInfo(p => ({ ...p, phone: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" />
+              <input type="email" placeholder="Email" value={customerInfo.email} onChange={(e) => setCustomerInfo(p => ({ ...p, email: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" />
+              <input type="text" placeholder="Address" value={customerInfo.address} onChange={(e) => setCustomerInfo(p => ({ ...p, address: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" />
+              <div className="grid grid-cols-2 gap-2">
+                <input type="date" placeholder="Birthday" value={customerInfo.birthday} onChange={(e) => setCustomerInfo(p => ({ ...p, birthday: e.target.value }))} className="px-3 py-2 border rounded-lg text-sm" />
+                <select value={customerInfo.gender} onChange={(e) => setCustomerInfo(p => ({ ...p, gender: e.target.value }))} className="px-3 py-2 border rounded-lg text-sm">
+                  <option value="">Gender</option>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+              <textarea placeholder="Notes" value={customerInfo.notes} onChange={(e) => setCustomerInfo(p => ({ ...p, notes: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" rows={2} />
+            </div>
+          )}
+
           <div className="mt-4">
             <label className="block text-sm font-medium text-gray-700 mb-2">Payment Method</label>
             <div className="grid grid-cols-2 gap-2">
@@ -344,6 +406,7 @@ export default function POSPage() {
                 { value: 'bkash', label: '📱 bKash' },
                 { value: 'nagad', label: '📱 Nagad' },
                 { value: 'rocket', label: '🚀 Rocket' },
+                { value: 'bangla_qr', label: '📲 Bangla QR' },
                 { value: 'sslcommerz', label: '🔒 SSL Commerz' },
                 { value: 'card', label: '💳 Card' },
                 { value: 'bank', label: '🏦 Bank' },
@@ -364,6 +427,25 @@ export default function POSPage() {
             </div>
           </div>
 
+          {paymentMethod === 'cash' && (
+            <div className="mt-4 space-y-2">
+              <label className="block text-sm font-medium text-gray-700">Cash Received</label>
+              <input
+                type="number"
+                value={cashReceived || ''}
+                onChange={(e) => setCashReceived(Number(e.target.value))}
+                placeholder="Enter amount"
+                className="w-full px-3 py-2 border rounded-lg text-sm"
+              />
+              {cashReceived >= total && (
+                <div className="flex justify-between text-sm font-medium text-green-600">
+                  <span>Change</span>
+                  <span>{formatCurrency(cashReceived - total)}</span>
+                </div>
+              )}
+            </div>
+          )}
+
           <button
             onClick={handleCheckout}
             disabled={cart.length === 0 || createOrderMutation.isPending}
@@ -375,21 +457,49 @@ export default function POSPage() {
           {lastOrder?.id && (
             <>
               <button
-                onClick={() => window.open(`/dashboard/pos/receipt?id=${lastOrder.id}`, '_blank')}
+                onClick={() => window.open(`/pos/receipt?id=${lastOrder.id}`, '_blank')}
                 className="w-full mt-2 py-2.5 bg-blue-600 text-white rounded-lg font-medium text-sm hover:bg-blue-700 transition"
               >
                 🖨️ Print Receipt / Voucher
               </button>
               <button
-                onClick={() => window.open(`/pos/orders/${lastOrder.id}/boucher`, '_blank')}
+                onClick={() => window.open(`/pos/receipt?id=${lastOrder.id}&print=1`, '_blank')}
                 className="w-full mt-2 py-2.5 border border-gray-300 text-gray-700 rounded-lg font-medium text-sm hover:bg-gray-50 transition"
               >
-                📄 Print Boucher
+                📄 Print Voucher
               </button>
             </>
           )}
         </Card>
       </div>
+
+      {/* Bangla QR Modal */}
+      {showBanglaQR && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto">
+            <BanglaQRPayment
+              orderId={banglaQROrderId}
+              amount={banglaQRAmount}
+              onSuccess={(trxId) => {
+                setShowBanglaQR(false)
+                toast.success('Bangla QR payment received!')
+                setCart([])
+                setMemberInfo(null)
+                setMemberId('')
+                setPaymentMethod('cash')
+              }}
+              onFailed={() => {
+                setShowBanglaQR(false)
+                toast.error('Payment failed')
+              }}
+              onCancel={() => {
+                setShowBanglaQR(false)
+                toast.info('Payment cancelled')
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   )
 }

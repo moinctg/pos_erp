@@ -37,8 +37,9 @@ ROLE_PERMISSIONS = {
         "subscription:*", "insight:*", "ecommerce:*", "edi:*", "crm:*",
     ],
     "inventory": [
-        "product:read", "product:create", "product:update", "product:import",
-        "category:read", "category:create", "category:update", "category:import",
+        "product:read", "product:write", "product:import",
+        "category:read", "category:write", "category:import",
+        "product:delete", "category:delete",
         "inventory:*", "vendor:read", "purchase:read", "order:read",
     ],
     "accountant": [

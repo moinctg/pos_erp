@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
+import SEOHead from '@/components/SEOHead'
 import { storeAPI } from '@/lib/api'
 import { formatCurrency, getCart, saveCart, getMemberToken, getMemberData } from '@/lib/utils'
 import { ShoppingCart, Heart, Star, ChevronLeft, ChevronRight, Package, Minus, Plus, Truck, Shield, RefreshCw } from 'lucide-react'
@@ -115,6 +116,29 @@ export default function ProductDetailPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-gray-50 to-white">
+      <SEOHead
+        title={product.name}
+        description={product.description || `${product.name} - ${formatCurrency(price)} মূল্যে বারাকাহ ক্লাউড মার্ট থেকে কিনুন।`}
+        image={product.image_url}
+        type="product"
+        product={{
+          name: product.name,
+          description: product.description,
+          image: product.image_url,
+          price: price,
+          currency: 'BDT',
+          availability: (product.current_stock ?? 0) > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+          rating: reviewStats.average_rating || undefined,
+          reviewCount: reviewStats.total_reviews || undefined,
+          brand: product.brand_name || undefined,
+          sku: product.sku || undefined,
+        }}
+        breadcrumb={[
+          { name: 'হোম', url: '/' },
+          { name: product.category_name || 'প্রোডাক্ট', url: `/products?cat=${product.category_id}` },
+          { name: product.name, url: `/products/${product.id}` },
+        ]}
+      />
       <Header />
       <div className="max-w-5xl mx-auto px-4 py-8">
         <nav className="text-sm text-gray-500 mb-6 flex items-center gap-2">

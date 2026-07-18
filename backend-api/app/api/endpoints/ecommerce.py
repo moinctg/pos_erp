@@ -5,6 +5,7 @@ from sqlalchemy import select, func, text, desc, or_
 from sqlalchemy.orm import selectinload
 from datetime import datetime, timezone
 from pydantic import BaseModel
+import logging
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
@@ -13,8 +14,10 @@ from app.api.endpoints.orders import get_current_member
 from app.models.ecommerce import Wishlist, ProductReview
 from app.models.product import Product, Category
 from app.models.member import Member, MembershipStatus
-from app.models.order import Order, OrderItem, OrderType
+from app.models.order import Order, OrderItem, OrderType, PaymentMethod
 from app.models.user import User
+
+logger = logging.getLogger("pos_erp.ecommerce")
 
 router = APIRouter(prefix="/ecommerce", tags=["eCommerce"])
 
@@ -90,12 +93,12 @@ async def list_products(
 async def list_categories(db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Category).order_by(Category.sort_order))
     categories = result.scalars().all()
-    return [{"id": str(c.id), "name": c.name, "slug": c.slug} for c in categories]
+    return [{"id": str(c.id), "name": c.name, "slug": c.slug, "image_url": c.image} for c in categories]
 
 
 @router.get("/products/{product_id}")
 async def get_product(product_id: str, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Product).options(selectinload(Product.category)))
+    result = await db.execute(select(Product).where(Product.id == product_id).options(selectinload(Product.category)))
     product = result.scalar_one_or_none()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
@@ -585,6 +588,7 @@ PAYMENT_METHOD_MAP = {
     "nagad": PaymentMethod.MOBILE_BANKING,
     "rocket": PaymentMethod.MOBILE_BANKING,
     "ssl": PaymentMethod.MOBILE_BANKING,
+    "bangla_qr": PaymentMethod.MOBILE_BANKING,
     "cash": PaymentMethod.CASH,
     "card": PaymentMethod.CARD,
     "member_credit": PaymentMethod.MEMBER_CREDIT,
@@ -677,6 +681,35 @@ async def ecommerce_checkout(
     db.add(order)
     await db.flush()
     await db.refresh(order)
+
+    try:
+        from app.services.notification_service import send_notification
+        from app.models.notification import Notification, NotificationType
+        from app.services.templates import order_confirmation
+
+        if order.customer_phone:
+            items_names = [f"{item.quantity}x {item.product_name}" for item in items_list]
+            items_summary = ", ".join(items_names[:5])
+            if len(items_names) > 5:
+                items_summary += f" (+{len(items_names) - 5} more)"
+
+            msg = order_confirmation(
+                name=order.customer_name or "Customer",
+                order_number=order.order_number,
+                total=order.total_amount,
+                items_summary=items_summary,
+            )
+            notif = Notification(
+                recipient=order.customer_phone,
+                type=NotificationType.SMS,
+                subject="Order Confirmation",
+                message=msg,
+            )
+            db.add(notif)
+            await db.flush()
+            await send_notification(notif, db)
+    except Exception as e:
+        logger.warning(f"Failed to send order confirmation SMS: {e}")
 
     return {
         "id": str(order.id),

@@ -34,7 +34,7 @@ export default function PurchasesPage() {
 
   const { data: products } = useQuery({
     queryKey: ['products-all'],
-    queryFn: () => productsAPI.list({ size: 1000 }).then((r) => r.data),
+    queryFn: () => productsAPI.list({ size: 100 }).then((r) => r.data),
   })
 
   const [prodSearch, setProdSearch] = useState('')
@@ -68,7 +68,7 @@ export default function PurchasesPage() {
 
   const createMutation = useMutation({
     mutationFn: (data: any) => purchasesAPI.create(data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['purchase-orders'] }); setTab('orders'); toast.success('Purchase order created') },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['purchase-orders'] }); setTab('orders'); setPage(1); toast.success('Purchase order created') },
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
   })
 
@@ -79,7 +79,7 @@ export default function PurchasesPage() {
 
   const receiveMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: any }) => purchasesAPI.receive(id, data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['purchase-orders'] }); setTab('orders'); toast.success('Goods received') },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['purchase-orders'] }); setTab('orders'); setPage(1); toast.success('Goods received') },
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
   })
 

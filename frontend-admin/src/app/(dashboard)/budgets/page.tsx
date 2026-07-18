@@ -118,7 +118,7 @@ export default function BudgetsPage() {
               </tr>
             </thead>
             <tbody>
-              {variance?.map((v: any) => (
+              {variance?.items?.map((v: any) => (
                 <tr key={v.account_id} className="border-b hover:bg-gray-50">
                   <td className="px-4 py-3 font-medium">{v.account_name}</td>
                   <td className="px-4 py-3 text-xs font-mono">{v.account_code}</td>
@@ -137,7 +137,7 @@ export default function BudgetsPage() {
                   </td>
                 </tr>
               ))}
-              {(!variance || variance.length === 0) && (
+              {(!variance?.items || variance.items.length === 0) && (
                 <tr><td colSpan={6} className="text-center py-8 text-gray-400">No budgets set for this fiscal year</td></tr>
               )}
             </tbody>

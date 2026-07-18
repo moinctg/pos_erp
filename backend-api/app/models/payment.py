@@ -13,6 +13,7 @@ class PaymentGateway(str, enum.Enum):
     BKASH = "bkash"
     NAGAD = "nagad"
     ROCKET = "rocket"
+    BANGLA_QR = "bangla_qr"
 
 
 class TransactionStatus(str, enum.Enum):

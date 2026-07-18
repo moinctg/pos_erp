@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ShoppingCart } from 'lucide-react'
 
 const SLIDES = [
   {
@@ -10,76 +10,184 @@ const SLIDES = [
     subtitle: 'প্রতিটি ক্রয়ে ৩০% পর্যন্ত সাশ্রয়ী',
     cta: 'এখনই কিনুন',
     link: '/?cat=member-offers',
-    bg: 'from-orange-500 to-red-600',
-    img: '🛍️',
+    bg: 'from-primary-600 to-primary-800',
+    accent: 'from-secondary-400 to-secondary-600',
+    emoji: '🛍️',
+    decorEmoji: ['🎯', '💎', '✨'],
   },
   {
-    title: 'প্রতিদিন Tata不确定',
-    subtitle: '100% সম্পূর্ণ ঔষধ ensured garanttee — ফার্ম থেকে ঘর',
+    title: 'তাজা সবজি সরাসরি খামার থেকে',
+    subtitle: '১০০% অর্গানিক, ফার্ম থেকে সরাসরি আপনার দোরগোড়ায়',
     cta: 'সবজি অর্ডার করুন',
     link: '/?cat=vegetables',
-    bg: 'from-green-500 to-emerald-700',
-    img: '🥦',
+    bg: 'from-emerald-500 to-green-700',
+    accent: 'from-lime-400 to-green-500',
+    emoji: '🥦',
+    decorEmoji: ['🌿', '🥗', '🌱'],
   },
   {
-    title: 'মাছ ও মাংস ডেলিভারি',
-    subtitle: 'প্রিমিম মানের, স্বাস্থ্যের ख着眼睛 প্যাকিং',
+    title: 'প্রিমিয়াম মাছ ও মাংস',
+    subtitle: 'স্বাস্থ্যসম্মত প্যাকিং, দ্রুত ডেলিভারি',
     cta: 'অর্ডার করুন',
     link: '/?cat=meat-fish',
     bg: 'from-blue-500 to-indigo-700',
-    img: '🍗',
+    accent: 'from-cyan-400 to-blue-500',
+    emoji: '🍗',
+    decorEmoji: ['🐟', '🥩', '🍖'],
   },
   {
     title: 'বিশেষ দাওয়াতি অফার',
-    subtitle: 'প্রয়োজনীয় শেয়ারে ৪০% পর্যন্ত ছাড়',
+    subtitle: 'প্রয়োজনীয় পণ্যে ৪০% পর্যন্ত ছাড়',
     cta: 'ডিল দেখুন',
     link: '/?cat=member-offers',
     bg: 'from-purple-500 to-pink-600',
-    img: '🌙',
+    accent: 'from-pink-400 to-rose-500',
+    emoji: '🌙',
+    decorEmoji: ['⭐', '🎁', '💫'],
   },
 ]
 
 export default function HeroBanner() {
   const [current, setCurrent] = useState(0)
+  const [mousePos, setMousePos] = useState({ x: 0, y: 0 })
+  const [progress, setProgress] = useState(0)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const progressRef = useRef<NodeJS.Timeout | null>(null)
 
   const next = useCallback(() => setCurrent(c => (c + 1) % SLIDES.length), [])
   const prev = useCallback(() => setCurrent(c => (c - 1 + SLIDES.length) % SLIDES.length), [])
 
+  // Auto rotate
   useEffect(() => {
-    const timer = setInterval(next, 5000)
-    return () => clearInterval(timer)
-  }, [next])
+    setProgress(0)
+    const duration = 5000
+    const interval = 50
+    let elapsed = 0
+
+    progressRef.current = setInterval(() => {
+      elapsed += interval
+      setProgress((elapsed / duration) * 100)
+      if (elapsed >= duration) {
+        next()
+      }
+    }, interval)
+
+    return () => { if (progressRef.current) clearInterval(progressRef.current) }
+  }, [current, next])
+
+  // Parallax on mouse move
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (!containerRef.current) return
+    const rect = containerRef.current.getBoundingClientRect()
+    const x = ((e.clientX - rect.left) / rect.width - 0.5) * 20
+    const y = ((e.clientY - rect.top) / rect.height - 0.5) * 20
+    setMousePos({ x, y })
+  }
+
+  const handleMouseLeave = () => setMousePos({ x: 0, y: 0 })
 
   return (
-    <div className="relative overflow-hidden rounded-2xl mx-auto max-w-7xl mt-4">
-      <div className="relative h-48 md:h-72">
+    <div
+      ref={containerRef}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      className="relative overflow-hidden rounded-2xl mx-auto max-w-7xl mt-4 group"
+    >
+      <div className="relative h-52 md:h-80 lg:h-96">
         {SLIDES.map((slide, i) => (
-          <div key={i} className={`absolute inset-0 transition-all duration-700 ${
-            i === current ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-full'
-          } ${i === current - 1 || (i === SLIDES.length - 1 && current === 0) ? '-translate-x-full' : ''}`}>
-            <Link href={slide.link} className={`block w-full h-full bg-gradient-to-r ${slide.bg} p-6 md:p-12 flex items-center`}>
-              <div className="flex-1 text-white">
-                <h2 className="text-xl md:text-3xl font-bold mb-2">{slide.title}</h2>
-                <p className="text-sm md:text-base text-white/80 mb-4">{slide.subtitle}</p>
-                <span className="inline-flex items-center px-4 py-2 bg-white/20 backdrop-blur rounded-lg text-sm font-medium hover:bg-white/30 transition">
-                  {slide.cta} →
-                </span>
+          <div
+            key={i}
+            className={`absolute inset-0 transition-all duration-700 ease-out ${
+              i === current
+                ? 'opacity-100 scale-100 z-10'
+                : i < current || (i === SLIDES.length - 1 && current === 0)
+                  ? 'opacity-0 scale-95 -z-10'
+                  : 'opacity-0 scale-95 -z-10'
+            }`}
+          >
+            <Link href={slide.link} className="block w-full h-full">
+              <div className={`w-full h-full bg-gradient-to-r ${slide.bg} p-6 md:p-12 lg:p-16 flex items-center relative overflow-hidden`}>
+                {/* Animated Background Pattern */}
+                <div className="absolute inset-0 opacity-10">
+                  <div
+                    className="absolute top-10 right-20 text-8xl md:text-[12rem] transition-transform duration-1000"
+                    style={{ transform: `translate(${mousePos.x * 0.5}px, ${mousePos.y * 0.5}px)` }}
+                  >
+                    {slide.emoji}
+                  </div>
+                </div>
+
+                {/* Floating Decorative Elements */}
+                {slide.decorEmoji.map((emoji, j) => (
+                  <div
+                    key={j}
+                    className={`absolute text-2xl md:text-4xl opacity-20 floating floating-delay-${j + 1}`}
+                    style={{
+                      top: `${20 + j * 25}%`,
+                      right: `${10 + j * 15}%`,
+                      transform: `translate(${mousePos.x * (0.3 + j * 0.2)}px, ${mousePos.y * (0.3 + j * 0.2)}px)`,
+                    }}
+                  >
+                    {emoji}
+                  </div>
+                ))}
+
+                {/* Content */}
+                <div className="flex-1 relative z-10">
+                  <div className={`transition-all duration-700 delay-100 ${i === current ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'}`}>
+                    <h2 className="text-xl md:text-3xl lg:text-4xl font-bold text-white mb-3 leading-tight">
+                      {slide.title}
+                    </h2>
+                    <p className="text-sm md:text-base text-white/80 mb-5 max-w-md leading-relaxed">
+                      {slide.subtitle}
+                    </p>
+                    <span className="inline-flex items-center gap-2 px-5 py-2.5 bg-white/20 backdrop-blur-sm rounded-xl text-sm font-medium text-white hover:bg-white/30 transition-all duration-300 group/btn">
+                      <ShoppingCart className="w-4 h-4" />
+                      {slide.cta}
+                      <ChevronRight className="w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
+                    </span>
+                  </div>
+                </div>
+
+                {/* Gradient Overlay */}
+                <div className={`absolute inset-0 bg-gradient-to-l from-transparent via-transparent to-black/20`} />
               </div>
-              <div className="text-6xl md:text-8xl opacity-30 absolute right-8 md:right-16">{slide.img}</div>
             </Link>
           </div>
         ))}
       </div>
-      <button onClick={prev} className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 bg-white/80 rounded-full shadow hover:bg-white transition">
-        <ChevronLeft className="w-4 h-4" />
+
+      {/* Navigation Arrows */}
+      <button
+        onClick={(e) => { e.preventDefault(); prev() }}
+        className="absolute left-3 top-1/2 -translate-y-1/2 p-2 bg-white/80 backdrop-blur-sm rounded-full shadow-lg hover:bg-white transition-all opacity-0 group-hover:opacity-100 z-20"
+      >
+        <ChevronLeft className="w-5 h-5 text-gray-700" />
       </button>
-      <button onClick={next} className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 bg-white/80 rounded-full shadow hover:bg-white transition">
-        <ChevronRight className="w-4 h-4" />
+      <button
+        onClick={(e) => { e.preventDefault(); next() }}
+        className="absolute right-3 top-1/2 -translate-y-1/2 p-2 bg-white/80 backdrop-blur-sm rounded-full shadow-lg hover:bg-white transition-all opacity-0 group-hover:opacity-100 z-20"
+      >
+        <ChevronRight className="w-5 h-5 text-gray-700" />
       </button>
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-1.5">
+
+      {/* Dots + Progress */}
+      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 z-20">
         {SLIDES.map((_, i) => (
-          <button key={i} onClick={() => setCurrent(i)}
-            className={`w-2 h-2 rounded-full transition ${i === current ? 'bg-white w-6' : 'bg-white/50'}`} />
+          <button
+            key={i}
+            onClick={(e) => { e.preventDefault(); setCurrent(i) }}
+            className="relative h-2 rounded-full overflow-hidden transition-all duration-300"
+            style={{ width: i === current ? 40 : 10 }}
+          >
+            <div className="absolute inset-0 bg-white/30 rounded-full" />
+            {i === current && (
+              <div
+                className="absolute inset-0 bg-white rounded-full origin-left"
+                style={{ transform: `scaleX(${progress / 100})`, transformOrigin: 'left' }}
+              />
+            )}
+          </button>
         ))}
       </div>
     </div>

@@ -1,6 +1,6 @@
 import uuid
-from datetime import datetime, timezone
-from sqlalchemy import Column, String, Boolean, DateTime, Float, Integer, Text, Enum as SAEnum
+from datetime import datetime, timezone, date
+from sqlalchemy import Column, String, Boolean, DateTime, Date, Float, Integer, Text, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from sqlalchemy import ForeignKey
@@ -52,7 +52,11 @@ class Order(Base):
     member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=True)
     customer_name = Column(String(255), nullable=True)
     customer_phone = Column(String(20), nullable=True)
+    customer_email = Column(String(255), nullable=True)
     customer_address = Column(Text, nullable=True)
+    customer_birthday = Column(Date, nullable=True)
+    customer_gender = Column(String(10), nullable=True)
+    customer_notes = Column(Text, nullable=True)
 
     subtotal = Column(Float, default=0.0)
     discount_amount = Column(Float, default=0.0)

@@ -184,12 +184,14 @@ async def main():
                     name = f"{english} ({bangla})"
                     counter += 1
                     sku = f"BD{counter:06d}"
+                    slug = make_slug(english, slug_used)
                     exists = await db.execute(
-                        select(func.count(Product.id)).where(Product.sku == sku)
+                        select(func.count(Product.id)).where(
+                            (Product.sku == sku) | (Product.slug == slug)
+                        )
                     )
                     if exists.scalar():
                         continue
-                    slug = make_slug(english, slug_used)
                     unit_short = guess_unit(english)
                     unit_id = units.get(unit_short)
                     purchase, selling = price_for(cat_slug)
