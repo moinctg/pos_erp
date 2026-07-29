@@ -1,3 +1,4 @@
+import asyncio
 import random
 import string
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form
@@ -21,8 +22,9 @@ from app.schemas.member import (
     MemberCreate, MemberUpdate, MemberResponse, MemberListResponse,
     MemberFamilyCreate, MemberFamilyResponse,
     MemberContributionCreate, MemberContributionResponse,
-    MemberCardResponse
+    MemberCardResponse, MemberCardData, CardOrderSummary, PurchasePeriodStats
 )
+from app.models.order import Order
 from app.schemas.document import DocumentResponse, KYCVerificationRequest
 
 router = APIRouter(prefix="/members", tags=["Members"])
@@ -64,7 +66,10 @@ async def list_members(
     if status:
         query = query.where(Member.status == status)
 
-    total = (await db.execute(select(func.count(Member.id)).where(query.whereclause) if query.whereclause else select(func.count(Member.id)))).scalar()
+    total_q = select(func.count(Member.id))
+    if search or status:
+        total_q = total_q.where(query.whereclause)
+    total = (await db.execute(total_q)).scalar()
 
     query = query.order_by(Member.created_at.desc()).offset((page - 1) * size).limit(size)
     result = await db.execute(query)
@@ -90,6 +95,101 @@ async def get_member(
     if not member:
         raise HTTPException(status_code=404, detail="Member not found")
     return member
+
+
+@router.get("/{member_id}/card", response_model=MemberCardData)
+async def get_member_card(
+    member_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("member:read")),
+):
+    from datetime import timedelta
+    from sqlalchemy import func as sa_func
+
+    result = await db.execute(
+        select(Member).options(selectinload(Member.member_card)).where(Member.id == member_id)
+    )
+    member = result.scalar_one_or_none()
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    now = datetime.now(timezone.utc)
+    week_start = now - timedelta(days=now.weekday())
+    month_start = now.replace(day=1)
+    year_start = now.replace(month=1, day=1)
+
+    async def period_stats(start_date):
+        q = select(
+            sa_func.count(Order.id),
+            sa_func.coalesce(sa_func.sum(Order.total_amount), 0),
+        ).where(
+            Order.member_id == member.id,
+            Order.status.in_(["completed", "delivered"]),
+            Order.created_at >= start_date,
+        )
+        r = await db.execute(q)
+        row = r.one()
+        return PurchasePeriodStats(total_count=row[0], total_amount=float(row[1]))
+
+    lifetime_q = select(
+        sa_func.count(Order.id),
+        sa_func.coalesce(sa_func.sum(Order.total_amount), 0),
+    ).where(
+        Order.member_id == member.id,
+        Order.status.in_(["completed", "delivered"]),
+    )
+    r = await db.execute(lifetime_q)
+    row = r.one()
+    lifetime = PurchasePeriodStats(total_count=row[0], total_amount=float(row[1]))
+
+    this_week, this_month, this_year = await asyncio.gather(
+        period_stats(week_start),
+        period_stats(month_start),
+        period_stats(year_start),
+    )
+
+    orders_result = await db.execute(
+        select(Order)
+        .where(Order.member_id == member.id)
+        .order_by(Order.created_at.desc())
+        .limit(5)
+    )
+    recent = [
+        CardOrderSummary(
+            id=str(o.id), order_number=o.order_number,
+            total_amount=o.total_amount, created_at=o.created_at, status=o.status.value,
+        )
+        for o in orders_result.scalars().all()
+    ]
+
+    return MemberCardData(
+        id=member.id,
+        member_id=member.member_id,
+        membership_number=member.membership_number,
+        full_name=member.full_name,
+        phone=member.phone,
+        email=member.email,
+        date_of_birth=member.date_of_birth,
+        gender=member.gender,
+        blood_group=member.blood_group,
+        present_address=member.present_address,
+        division=member.division,
+        district=member.district,
+        profile_image=member.profile_image,
+        status=member.status.value if member.status else "active",
+        credit_limit=member.credit_limit or 0,
+        credit_balance=member.credit_balance or 0,
+        loyalty_points=member.loyalty_points or 0,
+        total_purchases=member.total_purchases or 0,
+        purchase_count=member.purchase_count or 0,
+        join_date=member.join_date,
+        member_card=member.member_card,
+        lifetime=lifetime,
+        this_week=this_week,
+        this_month=this_month,
+        this_year=this_year,
+        recent_orders=recent,
+    )
 
 
 @router.post("/", response_model=MemberResponse, status_code=201)

@@ -147,6 +147,16 @@ export default function ProductsPage() {
                       <Link href={`/products/${product.id}`}>
                         <p className="text-xs text-gray-500 mb-1">{product.category_name}</p>
                         <p className="text-sm font-medium text-gray-900 line-clamp-2 min-h-[2.5rem]">{product.name}</p>
+                        {(product.average_rating ?? 0) > 0 && (
+                          <div className="flex items-center gap-1 mt-1">
+                            <div className="flex">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <Star key={star} className={`w-3 h-3 ${star <= Math.round(product.average_rating || 0) ? 'text-yellow-400 fill-yellow-400' : 'text-gray-200'}`} />
+                              ))}
+                            </div>
+                            <span className="text-[10px] text-gray-400">({product.review_count || 0})</span>
+                          </div>
+                        )}
                       </Link>
                       <div className="mt-2 flex items-center justify-between">
                         <div>

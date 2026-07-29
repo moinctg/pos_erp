@@ -3,9 +3,10 @@
 import { useState, useEffect, useRef } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { ShoppingCart, User, Heart, MapPin, Search, Menu, X, LogOut, Package, ChevronDown, Bell, Phone, Minus, Trash2 } from 'lucide-react'
+import { ShoppingCart, User, Heart, MapPin, Search, Menu, X, LogOut, Package, ChevronDown, Bell, Phone, Minus, Trash2, Star } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { getCart, getMemberToken, clearMemberSession, getCustomerToken, saveCart, formatCurrency } from '@/lib/utils'
+import { storeAPI } from '@/lib/api'
 
 const PROMOS = [
   '🔥 ফ্রি ডেলিভারি ৳1,000+ অর্ডারে!',
@@ -33,6 +34,10 @@ export default function Header() {
   const [searchFocused, setSearchFocused] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const [promoIndex, setPromoIndex] = useState(0)
+  const [suggestions, setSuggestions] = useState<any[]>([])
+  const [showSuggestions, setShowSuggestions] = useState(false)
+  const [wishlistCount, setWishlistCount] = useState(0)
+  const suggestTimer = useRef<any>(null)
   const searchRef = useRef<HTMLDivElement>(null)
   const cartRef = useRef<HTMLDivElement>(null)
 
@@ -45,6 +50,9 @@ export default function Header() {
     }
     update()
     setIsLoggedIn(!!getMemberToken() || !!getCustomerToken())
+    if (getMemberToken()) {
+      storeAPI.wishlist.list().then(r => setWishlistCount(r.data?.length || 0)).catch(() => {})
+    }
     window.addEventListener('storage', update)
     window.addEventListener('cart-update', update)
     return () => { window.removeEventListener('storage', update); window.removeEventListener('cart-update', update) }
@@ -143,66 +151,123 @@ export default function Header() {
             </Link>
 
             {/* Search Bar - Desktop */}
-            <div ref={searchRef} className="hidden md:flex flex-1 max-w-2xl relative">
-              <form onSubmit={handleSearch} className="flex w-full">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    onFocus={() => setSearchFocused(true)}
-                    placeholder="বাংলা বা ইংরেজিতে পণ্য খুঁজুন..."
-                    className="w-full pl-10 pr-4 py-2.5 border-2 border-primary-500 rounded-l-lg text-sm outline-none focus:ring-2 focus:ring-primary-200 transition-all"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="px-6 bg-primary-600 text-white text-sm font-medium rounded-r-lg hover:bg-primary-700 transition-colors ripple-container"
-                >
-                  অনুসন্ধান
-                </button>
-              </form>
+              <div ref={searchRef} className="hidden md:flex flex-1 max-w-2xl relative">
+                <form onSubmit={handleSearch} className="flex w-full">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={e => {
+                        setSearchQuery(e.target.value)
+                        if (suggestTimer.current) clearTimeout(suggestTimer.current)
+                        if (e.target.value.trim().length >= 2) {
+                          suggestTimer.current = setTimeout(async () => {
+                            try {
+                              const res = await storeAPI.products.suggest(e.target.value.trim())
+                              setSuggestions(res.data || [])
+                              setShowSuggestions(true)
+                            } catch { setSuggestions([]) }
+                          }, 300)
+                        } else {
+                          setSuggestions([])
+                          setShowSuggestions(false)
+                        }
+                      }}
+                      onFocus={() => { setSearchFocused(true); if (suggestions.length) setShowSuggestions(true) }}
+                      placeholder="বাংলা বা ইংরেজিতে পণ্য খুঁজুন..."
+                      className="w-full pl-10 pr-4 py-2.5 border-2 border-primary-500 rounded-l-lg text-sm outline-none focus:ring-2 focus:ring-primary-200 transition-all"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-6 bg-primary-600 text-white text-sm font-medium rounded-r-lg hover:bg-primary-700 transition-colors ripple-container"
+                  >
+                    অনুসন্ধান
+                  </button>
+                </form>
 
-              {/* Search Suggestions Dropdown */}
-              {searchFocused && (
-                <div className="absolute top-full left-0 right-0 mt-1 bg-white border rounded-xl shadow-2xl z-50 py-3 animate-fade-in-down">
-                  {!searchQuery && (
-                    <>
-                      <div className="px-4 mb-2">
-                        <p className="text-[10px] text-gray-400 uppercase tracking-wider font-medium">সাম্প্রতিক অনুসন্ধান</p>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5 px-4 mb-3">
-                        {RECENT_SEARCHES.map(s => (
+                {/* Search Suggestions Dropdown */}
+                {(searchFocused && (showSuggestions || !searchQuery)) && (
+                  <div className="absolute top-full left-0 right-0 mt-1 bg-white border rounded-xl shadow-2xl z-50 py-3 animate-fade-in-down">
+                    {searchQuery && showSuggestions && suggestions.length > 0 ? (
+                      <>
+                        <div className="px-4 mb-2">
+                          <p className="text-[10px] text-gray-400 uppercase tracking-wider font-medium">সাজেশন</p>
+                        </div>
+                        <div className="space-y-0.5">
+                          {suggestions.slice(0, 6).map((s: any) => (
+                            <button
+                              key={s.id}
+                              onClick={() => { setSearchQuery(''); setShowSuggestions(false); setSearchFocused(false); router.push(`/products/${s.id}`) }}
+                              className="w-full px-4 py-2 text-left text-sm text-gray-600 hover:bg-primary-50 hover:text-primary-600 flex items-center gap-3 transition"
+                            >
+                              {s.image_url ? (
+                                <img src={s.image_url} alt="" className="w-8 h-8 object-cover rounded" />
+                              ) : (
+                                <Package className="w-5 h-5 text-gray-400" />
+                              )}
+                              <div className="flex-1 min-w-0">
+                                <span className="block truncate font-medium">{s.name}</span>
+                                <span className="text-xs text-primary-600">{formatCurrency(s.member_price || s.selling_price)}</span>
+                              </div>
+                              {(s.average_rating ?? 0) > 0 && (
+                                <div className="flex items-center gap-1 text-xs text-yellow-500">
+                                  <Star className="w-3 h-3 fill-yellow-400" /> {s.average_rating}
+                                </div>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="px-4 mt-2 pt-2 border-t">
                           <button
-                            key={s}
-                            onClick={() => { setSearchQuery(s); setSearchFocused(false); router.push(`/?search=${s}`) }}
-                            className="px-3 py-1 bg-gray-100 rounded-full text-xs text-gray-600 hover:bg-primary-50 hover:text-primary-600 transition"
+                            onClick={() => { setSearchFocused(false); router.push(`/products?search=${encodeURIComponent(searchQuery)}`) }}
+                            className="w-full text-center text-xs text-primary-600 hover:underline py-1"
                           >
-                            {s}
+                            "{searchQuery}" এর জন্য সব ফলাফল দেখুন
                           </button>
-                        ))}
-                      </div>
-                      <div className="px-4 mb-2">
-                        <p className="text-[10px] text-gray-400 uppercase tracking-wider font-medium">জনপ্রিয় অনুসন্ধান</p>
-                      </div>
-                      <div className="space-y-0.5">
-                        {POPULAR_SEARCHES.map(s => (
-                          <button
-                            key={s}
-                            onClick={() => { setSearchQuery(s); setSearchFocused(false); router.push(`/?search=${s}`) }}
-                            className="w-full px-4 py-2 text-left text-sm text-gray-600 hover:bg-primary-50 hover:text-primary-600 flex items-center gap-2 transition"
-                          >
-                            <Search className="w-3 h-3 text-gray-400" />
-                            {s}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        {!searchQuery && (
+                          <>
+                            <div className="px-4 mb-2">
+                              <p className="text-[10px] text-gray-400 uppercase tracking-wider font-medium">সাম্প্রতিক অনুসন্ধান</p>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5 px-4 mb-3">
+                              {RECENT_SEARCHES.map(s => (
+                                <button
+                                  key={s}
+                                  onClick={() => { setSearchQuery(s); setSearchFocused(false); router.push(`/?search=${s}`) }}
+                                  className="px-3 py-1 bg-gray-100 rounded-full text-xs text-gray-600 hover:bg-primary-50 hover:text-primary-600 transition"
+                                >
+                                  {s}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="px-4 mb-2">
+                              <p className="text-[10px] text-gray-400 uppercase tracking-wider font-medium">জনপ্রিয় অনুসন্ধান</p>
+                            </div>
+                            <div className="space-y-0.5">
+                              {POPULAR_SEARCHES.map(s => (
+                                <button
+                                  key={s}
+                                  onClick={() => { setSearchQuery(s); setSearchFocused(false); router.push(`/?search=${s}`) }}
+                                  className="w-full px-4 py-2 text-left text-sm text-gray-600 hover:bg-primary-50 hover:text-primary-600 flex items-center gap-2 transition"
+                                >
+                                  <Search className="w-3 h-3 text-gray-400" />
+                                  {s}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
 
             {/* Right Icons */}
             <div className="flex items-center gap-1 md:gap-2">
@@ -226,8 +291,13 @@ export default function Header() {
               </button>
 
               {/* Wishlist */}
-              <Link href="/wishlist" className="hidden sm:flex p-2 text-gray-500 hover:text-red-500 hover:bg-red-50 rounded-lg transition tap-target">
+              <Link href="/wishlist" className="hidden sm:flex relative p-2 text-gray-500 hover:text-red-500 hover:bg-red-50 rounded-lg transition tap-target">
                 <Heart className="w-5 h-5" />
+                {wishlistCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[9px] rounded-full w-4 h-4 flex items-center justify-center font-bold">
+                    {wishlistCount > 9 ? '9+' : wishlistCount}
+                  </span>
+                )}
               </Link>
 
               {/* Cart with Preview */}

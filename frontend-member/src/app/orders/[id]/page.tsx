@@ -7,7 +7,7 @@ import Header from '@/components/Header'
 import Footer from '@/components/Footer'
 import { storeAPI } from '@/lib/api'
 import { formatCurrency, getMemberToken } from '@/lib/utils'
-import { Package, MapPin, CreditCard, Clock, CheckCircle, XCircle, Truck, ArrowLeft, Download } from 'lucide-react'
+import { Package, MapPin, CreditCard, Clock, CheckCircle, XCircle, Truck, ArrowLeft, Download, Ban, RotateCw } from 'lucide-react'
 import { toast } from 'sonner'
 
 const STATUS_CONFIG: Record<string, { label: string; icon: any; color: string }> = {
@@ -168,6 +168,42 @@ export default function OrderDetailPage() {
                 <div className="text-xs text-blue-600">+{order.loyalty_points_earned} loyalty points earned</div>
               )}
             </div>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex gap-3">
+            {['pending', 'confirmed'].includes(order.status) && (
+              <button
+                onClick={async () => {
+                  try {
+                    await storeAPI.orders.cancel(order.id)
+                    toast.success('অর্ডার বাতিল করা হয়েছে')
+                    loadOrder()
+                  } catch (err: any) {
+                    toast.error(err.response?.data?.detail || 'বাতিল করতে ব্যর্থ')
+                  }
+                }}
+                className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-red-50 text-red-600 rounded-xl font-medium text-sm hover:bg-red-100 transition"
+              >
+                <Ban className="w-4 h-4" /> অর্ডার বাতিল করুন
+              </button>
+            )}
+            {order.status === 'completed' && (
+              <button
+                onClick={async () => {
+                  try {
+                    const res = await storeAPI.orders.reorder(order.id)
+                    toast.success('নতুন অর্ডার তৈরি হয়েছে!')
+                    router.push(`/orders/${res.data.order_id}`)
+                  } catch (err: any) {
+                    toast.error(err.response?.data?.detail || 'পুনরায় অর্ডার করতে ব্যর্থ')
+                  }
+                }}
+                className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-primary-50 text-primary-600 rounded-xl font-medium text-sm hover:bg-primary-100 transition"
+              >
+                <RotateCw className="w-4 h-4" /> পুনরায় অর্ডার করুন
+              </button>
+            )}
           </div>
         </div>
       </div>

@@ -7,8 +7,9 @@ import Header from '@/components/Header'
 import Footer from '@/components/Footer'
 import { storeAPI } from '@/lib/api'
 import { formatCurrency, getMemberToken, getCustomerToken, clearMemberSession } from '@/lib/utils'
-import { Package, Clock, CheckCircle, XCircle, Truck, ShoppingBag, ChevronRight } from 'lucide-react'
+import { Package, Clock, CheckCircle, XCircle, Truck, ShoppingBag, ChevronRight, RotateCw, Ban } from 'lucide-react'
 import { format } from 'date-fns'
+import { toast } from 'sonner'
 
 const statusIcons: Record<string, any> = {
   pending: Clock, confirmed: Package, packing: Package,
@@ -31,6 +32,9 @@ export default function OrdersPage() {
   const [orders, setOrders] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
 
+  const [cancelling, setCancelling] = useState<string | null>(null)
+  const [reordering, setReordering] = useState<string | null>(null)
+
   useEffect(() => {
     const token = getMemberToken() || getCustomerToken()
     if (!token) { router.push('/customer/login'); return }
@@ -42,6 +46,30 @@ export default function OrdersPage() {
       router.push('/customer/login')
     }).finally(() => setLoading(false))
   }, [])
+
+  const handleCancel = async (orderId: string) => {
+    setCancelling(orderId)
+    try {
+      await storeAPI.orders.cancel(orderId)
+      toast.success('অর্ডার বাতিল করা হয়েছে')
+      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: 'cancelled' } : o))
+    } catch (err: any) {
+      toast.error(err.response?.data?.detail || 'বাতিল করতে ব্যর্থ')
+    }
+    setCancelling(null)
+  }
+
+  const handleReorder = async (orderId: string) => {
+    setReordering(orderId)
+    try {
+      const res = await storeAPI.orders.reorder(orderId)
+      toast.success('নতুন অর্ডার তৈরি হয়েছে!')
+      router.push(`/orders/${res.data.order_id}`)
+    } catch (err: any) {
+      toast.error(err.response?.data?.detail || 'পুনরায় অর্ডার করতে ব্যর্থ')
+    }
+    setReordering(null)
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-gray-50 to-white">
@@ -100,6 +128,26 @@ export default function OrdersPage() {
                   <div className="flex justify-between items-center mt-3 pt-3 border-t text-sm">
                     <span className="text-gray-500 capitalize">{order.order_type === 'delivery' ? 'Home Delivery' : order.order_type === 'online' ? 'Online Order' : 'Store Pickup'}</span>
                     <span className="font-bold text-lg">{formatCurrency(order.total_amount)}</span>
+                  </div>
+                  <div className="flex gap-2 mt-2 pt-2 border-t">
+                    {['pending', 'confirmed'].includes(order.status) && (
+                      <button
+                        onClick={(e) => { e.preventDefault(); handleCancel(order.id) }}
+                        disabled={cancelling === order.id}
+                        className="text-xs flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition disabled:opacity-50"
+                      >
+                        <Ban className="w-3 h-3" /> {cancelling === order.id ? 'বাতিল হচ্ছে...' : 'বাতিল করুন'}
+                      </button>
+                    )}
+                    {order.status === 'completed' && (
+                      <button
+                        onClick={(e) => { e.preventDefault(); handleReorder(order.id) }}
+                        disabled={reordering === order.id}
+                        className="text-xs flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100 transition disabled:opacity-50"
+                      >
+                        <RotateCw className="w-3 h-3" /> {reordering === order.id ? 'নতুন হচ্ছে...' : 'পুনরায় অর্ডার করুন'}
+                      </button>
+                    )}
                   </div>
                 </Link>
               )

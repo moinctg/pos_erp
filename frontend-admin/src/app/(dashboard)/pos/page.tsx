@@ -41,7 +41,30 @@ export default function POSPage() {
     name: '', phone: '', email: '', address: '',
     birthday: '', gender: '', notes: '',
   })
+  const [customerPhoneSearch, setCustomerPhoneSearch] = useState('')
+  const [customerSearchResults, setCustomerSearchResults] = useState<any[]>([])
+  const [searchingCustomer, setSearchingCustomer] = useState(false)
   const [cashReceived, setCashReceived] = useState(0)
+
+  // Debounced phone search for existing customers
+  useEffect(() => {
+    if (customerPhoneSearch.length < 4) {
+      setCustomerSearchResults([])
+      return
+    }
+    const timer = setTimeout(async () => {
+      setSearchingCustomer(true)
+      try {
+        const res = await membersAPI.list({ search: customerPhoneSearch, size: 10 })
+        setCustomerSearchResults(res.data.items || [])
+      } catch {
+        setCustomerSearchResults([])
+      } finally {
+        setSearchingCustomer(false)
+      }
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [customerPhoneSearch])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -127,20 +150,34 @@ export default function POSPage() {
     setCart((prev) => prev.filter((item) => item.product_id !== productId))
   }
 
-  const lookupMember = async () => {
-    if (!memberId.trim()) return
+  const lookupMember = async (query?: string) => {
+    const q = (query || memberId).trim()
+    if (!q) return
     try {
-      const res = await membersAPI.list({ search: memberId })
+      const res = await membersAPI.list({ search: q, size: 5 })
       if (res.data.items?.length > 0) {
         const member = res.data.items[0]
         setMemberInfo(member)
         toast.success(`Member: ${member.full_name}`)
         setCart((prev) => prev.map((item) => ({
           ...item,
-          unit_price: member.member_price || item.unit_price,
+          unit_price: item.member_price || item.unit_price,
           is_member_price: true,
-          total_price: item.quantity * (member.member_price || item.unit_price),
+          total_price: item.quantity * (item.member_price || item.unit_price),
         })))
+        // Auto-fill customer info from member record
+        setCustomerInfo((prev) => ({
+          ...prev,
+          name: member.full_name || prev.name,
+          phone: member.phone || prev.phone,
+          email: member.email || prev.email,
+          address: member.present_address || member.permanent_address || prev.address,
+          birthday: member.date_of_birth || prev.birthday,
+          gender: member.gender || prev.gender,
+        }))
+        setShowCustomerInfo(true)
+      } else {
+        toast.error('Member not found')
       }
     } catch {
       toast.error('Member not found')
@@ -381,6 +418,53 @@ export default function POSPage() {
 
           {showCustomerInfo && (
             <div className="mt-3 space-y-2">
+              {/* Phone search — find existing member/customer by mobile */}
+              <div className="relative">
+                <input
+                  type="text"
+                  placeholder="Type phone to search existing customer..."
+                  value={customerPhoneSearch}
+                  onChange={(e) => setCustomerPhoneSearch(e.target.value)}
+                  className="w-full px-3 py-2 border border-blue-300 rounded-lg text-sm bg-blue-50 placeholder-blue-400"
+                />
+                {searchingCustomer && (
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+                )}
+                {customerSearchResults.length > 0 && (
+                  <div className="absolute z-10 top-full left-0 right-0 bg-white border rounded-lg shadow-lg mt-1 max-h-40 overflow-y-auto">
+                    {customerSearchResults.map((m: any) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className="w-full text-left px-3 py-2 hover:bg-blue-50 text-sm border-b last:border-0"
+                        onClick={() => {
+                          setCustomerInfo({
+                            name: m.full_name || '',
+                            phone: m.phone || '',
+                            email: m.email || '',
+                            address: (m.present_address || m.permanent_address || ''),
+                            birthday: m.date_of_birth || '',
+                            gender: m.gender || '',
+                            notes: '',
+                          })
+                          setCustomerPhoneSearch('')
+                          setCustomerSearchResults([])
+                          // Also apply member pricing if this is a member
+                          if (m.id) {
+                            setMemberId(m.phone || m.member_id || '')
+                            lookupMember(m.phone || m.member_id)
+                          }
+                          toast.success(`Found: ${m.full_name}`)
+                        }}
+                      >
+                        <span className="font-medium">{m.full_name}</span>
+                        <span className="text-gray-400 ml-2 text-xs">{m.phone}</span>
+                        {m.member_id && <span className="text-gray-400 ml-2 text-xs">ID: {m.member_id}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <input type="text" placeholder="Name" value={customerInfo.name} onChange={(e) => setCustomerInfo(p => ({ ...p, name: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" />
               <input type="text" placeholder="Phone" value={customerInfo.phone} onChange={(e) => setCustomerInfo(p => ({ ...p, phone: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" />
               <input type="email" placeholder="Email" value={customerInfo.email} onChange={(e) => setCustomerInfo(p => ({ ...p, email: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" />

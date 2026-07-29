@@ -1,3 +1,4 @@
+import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,7 @@ from app.models.product import Product, Category
 from app.models.member import Member, MembershipStatus
 from app.models.order import Order, OrderItem, OrderType, PaymentMethod
 from app.models.user import User
+from app.schemas.member import MemberPublicProfile, CardOrderSummary, PurchasePeriodStats
 
 logger = logging.getLogger("pos_erp.ecommerce")
 
@@ -28,6 +30,9 @@ async def list_products(
     size: int = Query(50, ge=1, le=100),
     search: str = Query(None),
     category_id: str = Query(None),
+    min_price: float = Query(None),
+    max_price: float = Query(None),
+    sort: str = Query("newest"),
     db: AsyncSession = Depends(get_db),
 ):
     try:
@@ -42,6 +47,10 @@ async def list_products(
             )
         if category_id:
             query = query.where(Product.category_id == category_id)
+        if min_price is not None:
+            query = query.where(Product.selling_price >= min_price)
+        if max_price is not None:
+            query = query.where(Product.selling_price <= max_price)
 
         # Count query
         total = 0
@@ -54,13 +63,41 @@ async def list_products(
         except Exception:
             total = 0
 
-        # Get products
-        query = query.order_by(Product.created_at.desc()).offset((page - 1) * size).limit(size)
+        # Sorting
+        if sort == "price_asc":
+            query = query.order_by(Product.selling_price.asc())
+        elif sort == "price_desc":
+            query = query.order_by(Product.selling_price.desc())
+        elif sort == "name":
+            query = query.order_by(Product.name.asc())
+        else:
+            query = query.order_by(Product.created_at.desc())
+
+        # Get products with avg rating
+        query = query.offset((page - 1) * size).limit(size)
         result = await db.execute(query)
         products = result.scalars().all()
 
-        product_list = [
-            {
+        product_list = []
+        for p in products:
+            avg_rating = 0
+            review_count = 0
+            try:
+                stats = await db.execute(
+                    text("""
+                        SELECT COUNT(*), COALESCE(AVG(rating), 0)
+                        FROM product_reviews
+                        WHERE product_id = :pid AND is_approved = TRUE
+                    """),
+                    {"pid": str(p.id)},
+                )
+                s = stats.fetchone()
+                review_count = s[0]
+                avg_rating = round(float(s[1]), 1) if s[1] else 0
+            except Exception:
+                pass
+
+            product_list.append({
                 "id": str(p.id),
                 "sku": p.sku,
                 "barcode": p.barcode,
@@ -73,9 +110,9 @@ async def list_products(
                 "is_active": p.is_active,
                 "image_url": p.image,
                 "category_id": str(p.category_id) if p.category_id else None,
-            }
-            for p in products
-        ]
+                "average_rating": avg_rating,
+                "review_count": review_count,
+            })
 
         return {
             "items": product_list,
@@ -87,6 +124,40 @@ async def list_products(
         import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Failed to load products: {str(e)}")
+
+
+@router.get("/products/suggest")
+async def suggest_products(
+    q: str = Query(..., min_length=1, max_length=100),
+    limit: int = Query(8, ge=1, le=20),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        result = await db.execute(
+            text("""
+                SELECT id, name, selling_price, member_price, image,
+                       (SELECT COALESCE(AVG(rating), 0) FROM product_reviews WHERE product_id = p.id AND is_approved = TRUE) as avg_rating
+                FROM products p
+                WHERE p.is_active = TRUE AND (p.name ILIKE :q OR p.sku ILIKE :q OR p.barcode ILIKE :q)
+                ORDER BY p.created_at DESC
+                LIMIT :lim
+            """),
+            {"q": f"%{q}%", "lim": limit},
+        )
+        rows = result.fetchall()
+        return [
+            {
+                "id": str(r[0]),
+                "name": r[1],
+                "selling_price": float(r[2]),
+                "member_price": float(r[3]) if r[3] else None,
+                "image_url": r[4],
+                "average_rating": round(float(r[5]), 1) if r[5] else 0,
+            }
+            for r in rows
+        ]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Suggest failed: {str(e)}")
 
 
 @router.get("/categories", response_model=list[dict])
@@ -520,6 +591,28 @@ async def my_create_review(
     }
 
 
+@router.post("/back-in-stock/{product_id}", status_code=201)
+async def back_in_stock_notify(
+    product_id: str,
+    email: str = Query(None),
+    db: AsyncSession = Depends(get_db),
+):
+    product = await db.execute(select(Product).where(Product.id == product_id))
+    if not product.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    from app.models.notification import Notification, NotificationType
+    notif = Notification(
+        recipient=email or "anonymous",
+        type=NotificationType.EMAIL,
+        subject="Back in Stock Notification",
+        message=f"Product {product_id} back-in-stock request registered.",
+    )
+    db.add(notif)
+    await db.flush()
+    return {"message": "Notification request registered"}
+
+
 @router.get("/member/{member_id}/recommendations")
 async def member_recommendations(
     member_id: str,
@@ -590,6 +683,8 @@ PAYMENT_METHOD_MAP = {
     "ssl": PaymentMethod.MOBILE_BANKING,
     "bangla_qr": PaymentMethod.MOBILE_BANKING,
     "cash": PaymentMethod.CASH,
+    "cod": PaymentMethod.CASH,
+    "cash_on_delivery": PaymentMethod.CASH,
     "card": PaymentMethod.CARD,
     "member_credit": PaymentMethod.MEMBER_CREDIT,
     "mobile_banking": PaymentMethod.MOBILE_BANKING,
@@ -717,3 +812,86 @@ async def ecommerce_checkout(
         "total_amount": order.total_amount,
         "status": order.status.value,
     }
+
+
+@router.get("/members/{member_id}/profile", response_model=MemberPublicProfile)
+async def get_member_public_profile(
+    member_id: str,
+    db: AsyncSession = Depends(get_db),
+):
+    from datetime import timedelta
+    from sqlalchemy import func as sa_func
+
+    result = await db.execute(
+        select(Member).where(Member.id == member_id)
+    )
+    member = result.scalar_one_or_none()
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    now = datetime.now(timezone.utc)
+    week_start = now - timedelta(days=now.weekday())
+    month_start = now.replace(day=1)
+    year_start = now.replace(month=1, day=1)
+
+    async def period_stats(start_date):
+        q = select(
+            sa_func.count(Order.id),
+            sa_func.coalesce(sa_func.sum(Order.total_amount), 0),
+        ).where(
+            Order.member_id == member.id,
+            Order.status.in_(["completed", "delivered"]),
+            Order.created_at >= start_date,
+        )
+        r = await db.execute(q)
+        row = r.one()
+        return PurchasePeriodStats(total_count=row[0], total_amount=float(row[1]))
+
+    lifetime_q = select(
+        sa_func.count(Order.id),
+        sa_func.coalesce(sa_func.sum(Order.total_amount), 0),
+    ).where(
+        Order.member_id == member.id,
+        Order.status.in_(["completed", "delivered"]),
+    )
+    r = await db.execute(lifetime_q)
+    row = r.one()
+    lifetime = PurchasePeriodStats(total_count=row[0], total_amount=float(row[1]))
+
+    this_week, this_month, this_year = await asyncio.gather(
+        period_stats(week_start),
+        period_stats(month_start),
+        period_stats(year_start),
+    )
+
+    orders_result = await db.execute(
+        select(Order)
+        .where(Order.member_id == member.id)
+        .order_by(Order.created_at.desc())
+        .limit(5)
+    )
+    recent = [
+        CardOrderSummary(
+            id=str(o.id), order_number=o.order_number,
+            total_amount=o.total_amount, created_at=o.created_at, status=o.status.value,
+        )
+        for o in orders_result.scalars().all()
+    ]
+
+    return MemberPublicProfile(
+        id=member.id,
+        member_id=member.member_id,
+        membership_number=member.membership_number,
+        full_name=member.full_name,
+        phone=member.phone,
+        email=member.email,
+        profile_image=member.profile_image,
+        status=member.status.value if member.status else "active",
+        total_purchases=member.total_purchases or 0,
+        purchase_count=member.purchase_count or 0,
+        lifetime=lifetime,
+        this_week=this_week,
+        this_month=this_month,
+        this_year=this_year,
+        recent_orders=recent,
+    )

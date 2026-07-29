@@ -13,6 +13,7 @@ async def run_seeds():
     from scripts.seed_company_accounts import main as seed_company
     from scripts.seed_master_data import main as seed_master
     from scripts.seed_bd_products import main as seed_products
+    from scripts.seed_members import main as seed_members
     
     print("Running seed scripts...")
     
@@ -37,6 +38,13 @@ async def run_seeds():
         await seed_products()
     except Exception as e:
         print(f"Products seed: {e}")
+
+    try:
+        await seed_members()
+    except Exception as e:
+        print(f"Members seed: {e}")
+        import traceback
+        traceback.print_exc()
 
 async def main():
     # Create database tables

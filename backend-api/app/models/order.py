@@ -45,8 +45,8 @@ class Order(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     order_number = Column(String(20), unique=True, nullable=False, index=True)
-    order_type = Column(SAEnum(OrderType), default=OrderType.POS)
-    status = Column(SAEnum(OrderStatus), default=OrderStatus.PENDING)
+    order_type = Column(SAEnum(OrderType, values_callable=lambda x: [e.value for e in x]), default=OrderType.POS)
+    status = Column(SAEnum(OrderStatus, values_callable=lambda x: [e.value for e in x]), default=OrderStatus.PENDING)
 
     company_id = Column(UUID(as_uuid=True), ForeignKey("companies.id"), nullable=True)
     member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=True)
@@ -66,8 +66,8 @@ class Order(Base):
     cashback_earned = Column(Float, default=0.0)
     loyalty_points_earned = Column(Integer, default=0)
 
-    payment_method = Column(SAEnum(PaymentMethod), default=PaymentMethod.CASH)
-    payment_status = Column(SAEnum(PaymentStatus), default=PaymentStatus.PENDING)
+    payment_method = Column(SAEnum(PaymentMethod, values_callable=lambda x: [e.value for e in x]), default=PaymentMethod.CASH)
+    payment_status = Column(SAEnum(PaymentStatus, values_callable=lambda x: [e.value for e in x]), default=PaymentStatus.PENDING)
     paid_amount = Column(Float, default=0.0)
     change_amount = Column(Float, default=0.0)
 

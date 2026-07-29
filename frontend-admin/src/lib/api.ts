@@ -65,6 +65,7 @@ export const membersAPI = {
   addFamily: (id: string, data: any) => api.post(`/members/${id}/family`, data),
   addContribution: (id: string, data: any) =>
     api.post(`/members/${id}/contributions`, data),
+  getCard: (id: string) => api.get(`/members/${id}/card`),
 }
 
 export const productsAPI = {
@@ -157,6 +158,7 @@ export const purchasesAPI = {
   create: (data: any) => api.post('/purchases/', data),
   update: (id: string, data: any) => api.put(`/purchases/${id}`, data),
   delete: (id: string) => api.delete(`/purchases/${id}`),
+  submit: (id: string) => api.post(`/purchases/${id}/submit`),
   approve: (id: string) => api.post(`/purchases/${id}/approve`),
   receive: (id: string, data: any) => api.post(`/purchases/${id}/receive`, data),
   cancel: (id: string) => api.post(`/purchases/${id}/cancel`),

@@ -36,6 +36,9 @@ export const storeAPI = {
     categories: () => api.get('/ecommerce/categories'),
     related: (id: string) => api.get(`/ecommerce/products/${id}/related`),
     reviews: (id: string) => api.get(`/ecommerce/reviews/${id}`),
+    suggest: (q: string) => api.get('/ecommerce/products/suggest', { params: { q, limit: 8 } }),
+    backInStock: (productId: string, email?: string) =>
+      api.post(`/ecommerce/back-in-stock/${productId}`, null, { params: { email } }),
   },
   cart: {
     checkout: (data: any) => api.post('/ecommerce/checkout', data),
@@ -47,6 +50,8 @@ export const storeAPI = {
     get: (id: string) => api.get(`/orders/${id}`),
     track: (orderNumber: string, phone: string) =>
       api.get(`/orders/track`, { params: { order_number: orderNumber, phone } }),
+    cancel: (id: string) => api.post(`/orders/${id}/cancel`),
+    reorder: (id: string) => api.post(`/orders/${id}/reorder`),
   },
   members: {
     login: (phone: string, membershipNumber: string) =>
@@ -146,6 +151,8 @@ export interface Product {
   current_stock?: number
   image_url?: string
   created_at: string
+  average_rating?: number
+  review_count?: number
 }
 
 export interface Category {

@@ -271,9 +271,9 @@ async def order_boucher(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("pos:read")),
 ):
-    """Printable sales boucher/receipt for a POS order, including company logo."""
+    """Printable sales boucher/receipt for a POS order, including company logo and member reference."""
     result = await db.execute(
-        select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+        select(Order).options(selectinload(Order.items), selectinload(Order.member)).where(Order.id == order_id)
     )
     order = result.scalar_one_or_none()
     if not order:
@@ -281,16 +281,28 @@ async def order_boucher(
 
     company = (await db.execute(select(Company).where(Company.is_active == True).limit(1))).scalar_one_or_none()
 
+    member_ref = None
+    if order.member:
+        member_ref = {
+            "id": str(order.member.id),
+            "member_id": order.member.member_id,
+            "membership_number": order.member.membership_number,
+            "full_name": order.member.full_name,
+            "phone": order.member.phone,
+        }
+
     return {
         "order_number": order.order_number,
         "created_at": str(order.created_at),
         "customer_name": order.customer_name,
         "customer_phone": order.customer_phone,
+        "member": member_ref,
         "payment_method": order.payment_method,
         "subtotal": float(order.subtotal),
         "discount_amount": float(order.discount_amount),
         "total_amount": float(order.total_amount),
         "paid_amount": float(order.paid_amount),
+        "change_amount": float(order.change_amount),
         "items": [
             {
                 "product_name": i.product_name,

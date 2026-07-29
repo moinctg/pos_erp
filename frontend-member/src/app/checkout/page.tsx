@@ -12,10 +12,11 @@ import { toast } from 'sonner'
 import BanglaQRPayment from '@/components/BanglaQRPayment'
 
 type DeliveryMethod = 'pickup' | 'delivery'
-type PaymentOption = 'credit' | 'bkash' | 'nagad' | 'rocket' | 'ssl' | 'bangla_qr'
+type PaymentOption = 'credit' | 'bkash' | 'nagad' | 'rocket' | 'ssl' | 'bangla_qr' | 'cod'
 
 const PAYMENT_OPTIONS: { id: PaymentOption; name: string; icon: any; description?: string; color: string }[] = [
   { id: 'credit', name: 'মেম্বার ক্রেডিট', icon: CreditCard, color: 'primary' },
+  { id: 'cod', name: 'ক্যাশ অন ডেলিভারি', icon: Truck, description: 'পণ্য হাতে পেয়ে পেমেন্ট করুন', color: 'green' },
   { id: 'bkash', name: 'bKash', icon: Smartphone, color: 'pink' },
   { id: 'nagad', name: 'Nagad', icon: Smartphone, color: 'orange' },
   { id: 'rocket', name: 'Rocket', icon: Smartphone, color: 'red' },
@@ -262,6 +263,39 @@ export default function CheckoutPage() {
                 </button>
               </div>
             </div>
+
+            {/* Delivery Area Checker + EDD */}
+            {deliveryMethod === 'delivery' && (
+              <div className="bg-white rounded-xl border p-4">
+                <h3 className="font-semibold text-gray-900 mb-3 flex items-center gap-2">
+                  <MapPin className="w-5 h-5 text-primary-600" /> ডেলিভারি এলাকা
+                </h3>
+                <div className="space-y-2">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="আপনার এলাকার নাম লিখুন (যেমন: চকবাজার)"
+                      className="input-field flex-1"
+                      id="deliveryArea"
+                      onBlur={(e) => {
+                        const val = e.target.value.trim().toLowerCase()
+                        const availableAreas = ['চকবাজার', 'চট্টগ্রাম', 'কোতোয়ালী', 'জালালাবাদ', 'বায়েজিদ', 'পাহাড়তলী', 'হালিশহর', 'আগ্রাবাদ', 'পান্থপথ', 'নিউমার্কেট', 'মুক্তিযোদ্ধা']
+                        const found = availableAreas.some(a => a.toLowerCase().includes(val))
+                        const indicator = document.getElementById('deliveryAreaIndicator')
+                        if (indicator && val.length > 1) {
+                          indicator.className = found ? 'text-xs text-green-600 mt-1' : 'text-xs text-red-500 mt-1'
+                          indicator.textContent = found ? '✓ আপনার এলাকায় ডেলিভারি সম্ভব' : '✗ এই এলাকায় ডেলিভারি সীমিত'
+                        }
+                      }}
+                    />
+                  </div>
+                  <p id="deliveryAreaIndicator" className="text-xs text-gray-400 mt-1">আপনার এলাকায় ডেলিভারি সম্ভব কিনা চেক করুন</p>
+                  <p className="text-xs text-gray-400 flex items-center gap-1.5">
+                    <Truck className="w-3 h-3" /> আনুমানিক ডেলিভারি: ১-২ কার্যদিবস (চট্টগ্রাম শহরে একই দিনে)
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Delivery Address */}
             {deliveryMethod === 'delivery' && (

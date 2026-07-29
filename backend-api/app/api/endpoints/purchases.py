@@ -244,6 +244,26 @@ async def update_purchase_order(
     return await get_purchase_order(po_id, db, current_user)
 
 
+@router.post("/{po_id}/submit")
+async def submit_purchase_order(
+    po_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("purchase:write")),
+):
+    result = await db.execute(select(PurchaseOrder).where(PurchaseOrder.id == po_id))
+    po = result.scalar_one_or_none()
+    if not po:
+        raise HTTPException(status_code=404, detail="Purchase order not found")
+
+    if po.status != PurchaseOrderStatus.DRAFT:
+        raise HTTPException(status_code=400, detail="Only draft orders can be submitted")
+
+    po.status = PurchaseOrderStatus.PENDING
+    await db.flush()
+
+    return {"message": "Purchase order submitted", "po_number": po.po_number}
+
+
 @router.post("/{po_id}/approve")
 async def approve_purchase_order(
     po_id: str,
@@ -254,6 +274,9 @@ async def approve_purchase_order(
     po = result.scalar_one_or_none()
     if not po:
         raise HTTPException(status_code=404, detail="Purchase order not found")
+
+    if po.status != PurchaseOrderStatus.PENDING:
+        raise HTTPException(status_code=400, detail="Only pending orders can be approved")
 
     po.status = PurchaseOrderStatus.APPROVED
     po.approved_by = current_user.id

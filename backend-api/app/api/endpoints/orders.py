@@ -188,3 +188,108 @@ async def get_order(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     return order
+
+
+@router.post("/{order_id}/cancel", status_code=200)
+async def cancel_order(
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_member: Member = Depends(get_current_member),
+):
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.items))
+        .where(Order.id == order_id, Order.member_id == current_member.id)
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status.value not in ("pending", "confirmed"):
+        raise HTTPException(status_code=400, detail=f"Cannot cancel order in status: {order.status.value}")
+
+    order.status = OrderStatus.CANCELLED
+    current_member.total_purchases -= order.total_amount
+    current_member.purchase_count -= 1
+
+    await log_audit(db, "order", order_id, AuditAction.CANCELLED, current_member.id,
+                    {"order_number": order.order_number})
+    await db.flush()
+    return {"message": "Order cancelled", "order_id": order_id, "status": "cancelled"}
+
+
+@router.post("/{order_id}/reorder", status_code=200)
+async def reorder(
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_member: Member = Depends(get_current_member),
+):
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.items))
+        .where(Order.id == order_id, Order.member_id == current_member.id)
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    items_data = [{"product_id": str(item.product_id), "quantity": item.quantity, "unit_price": item.member_price or item.unit_price} for item in order.items]
+
+    new_order = Order(
+        order_number=generate_order_number(),
+        order_type=order.order_type,
+        status=OrderStatus.PENDING,
+        member_id=current_member.id,
+        customer_name=current_member.full_name,
+        customer_phone=current_member.phone,
+        customer_address=order.customer_address,
+        delivery_charge=order.delivery_charge if order.order_type == OrderType.DELIVERY else 0.0,
+        payment_method=order.payment_method,
+        payment_status=PaymentStatus.PENDING,
+        created_by=None,
+        notes=f"Re-order from {order.order_number}",
+    )
+
+    subtotal = 0.0
+    items_list = []
+    for item_data in items_data:
+        prod_result = await db.execute(select(Product).where(Product.id == item_data["product_id"]))
+        product = prod_result.scalar_one_or_none()
+        if not product:
+            continue
+
+        price = product.member_price or product.selling_price
+        total_price = price * item_data["quantity"]
+
+        order_item = OrderItem(
+            product_id=product.id,
+            product_name=product.name,
+            sku=product.sku,
+            barcode=product.barcode,
+            quantity=item_data["quantity"],
+            unit_price=item_data["unit_price"],
+            member_price=price,
+            total_price=total_price,
+            is_member_price=True,
+        )
+        items_list.append(order_item)
+        subtotal += total_price
+
+    new_order.items = items_list
+    new_order.subtotal = subtotal
+    new_order.total_amount = subtotal + new_order.delivery_charge
+
+    current_member.total_purchases += new_order.total_amount
+    current_member.purchase_count += 1
+    current_member.loyalty_points += int(new_order.total_amount / 10)
+    new_order.loyalty_points_earned = int(new_order.total_amount / 10)
+
+    db.add(new_order)
+    await db.flush()
+    await db.refresh(new_order)
+
+    return {
+        "message": "Re-order placed successfully",
+        "order_id": str(new_order.id),
+        "order_number": new_order.order_number,
+    }

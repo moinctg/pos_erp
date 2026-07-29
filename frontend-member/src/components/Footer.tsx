@@ -6,17 +6,15 @@ import { Facebook, Twitter, Youtube, Instagram, Mail, Phone, MapPin, ChevronRigh
 
 const FOOTER_LINKS = {
   about: [
-    { label: 'আমাদের সম্পর্কে', href: '#' },
-    { label: 'যোগাযোগ', href: '#' },
-    { label: 'ক্যারিয়ার', href: '#' },
-    { label: 'ব্লগ', href: '#' },
+    { label: 'আমাদের সম্পর্কে', href: '/about' },
+    { label: 'যোগাযোগ', href: '/contact' },
+    { label: 'FAQ', href: '/faq' },
   ],
   help: [
-    { label: 'শিপিং তথ্য', href: '#' },
-    { label: 'রিফান্ড পলিসি', href: '#' },
-    { label: 'প্রাইভেসি পলিসি', href: '#' },
-    { label: 'শর্তাবলী', href: '#' },
-    { label: 'FAQ', href: '#' },
+    { label: 'শিপিং তথ্য', href: '/faq' },
+    { label: 'রিফান্ড পলিসি', href: '/faq' },
+    { label: 'প্রাইভেসি পলিসি', href: '/privacy' },
+    { label: 'শর্তাবলী', href: '/terms' },
   ],
   categories: [
     { label: 'গ্রোসারি', href: '/?cat=grocery' },
@@ -160,10 +158,10 @@ export default function Footer() {
         <div className="max-w-7xl mx-auto px-4 py-4 flex flex-col md:flex-row items-center justify-between gap-2 text-xs text-gray-500">
           <p>© {new Date().getFullYear()} বারাকাহ কনজ্যুমার্স ক্লাউড মার্ট। সর্বস্বত্ব সংরক্ষিত।</p>
           <div className="flex gap-4">
-            <Link href="#" className="hover:text-white transition">প্রাইভেসি</Link>
-            <Link href="#" className="hover:text-white transition">শর্তাবলী</Link>
-            <Link href="#" className="hover:text-white transition">রিফান্ড</Link>
-            <Link href="#" className="hover:text-white transition">সাইটম্যাপ</Link>
+            <Link href="/privacy" className="hover:text-white transition">প্রাইভেসি</Link>
+            <Link href="/terms" className="hover:text-white transition">শর্তাবলী</Link>
+            <Link href="/faq" className="hover:text-white transition">রিফান্ড</Link>
+            <Link href="/sitemap" className="hover:text-white transition">সাইটম্যাপ</Link>
           </div>
         </div>
       </div>

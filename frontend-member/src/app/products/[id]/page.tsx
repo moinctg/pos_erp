@@ -204,6 +204,15 @@ export default function ProductDetailPage() {
               <button onClick={addToCart} className="btn-primary flex items-center gap-2 px-6">
                 <ShoppingCart className="w-4 h-4" /> Add to Cart
               </button>
+              <button
+                onClick={() => {
+                  addToCart()
+                  router.push('/checkout')
+                }}
+                className="px-6 py-2.5 bg-orange-500 text-white rounded-xl font-medium text-sm hover:bg-orange-600 transition flex items-center gap-2"
+              >
+                <ShoppingCart className="w-4 h-4" /> Buy Now
+              </button>
             </div>
 
             <div className="text-sm text-right mt-1 text-gray-400 font-medium">
