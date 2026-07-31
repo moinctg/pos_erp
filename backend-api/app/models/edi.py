@@ -1,6 +1,6 @@
-import uuid
+﻿import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Text, DateTime, Enum as SAEnum, ForeignKey, JSON
+from sqlalchemy import Column, String, Text, DateTime, Enum as SAEnum, JSON
 from sqlalchemy.dialects.postgresql import UUID
 import enum
 
@@ -24,9 +24,9 @@ class EDIDocument(Base):
     __tablename__ = "edi_documents"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    document_type = Column(SAEnum(EDIDocumentType), nullable=False)
+    document_type = Column(SAEnum(EDIDocumentType, values_callable=lambda x: [e.value for e in x]), nullable=False)
     raw_content = Column(Text, nullable=False)
-    status = Column(SAEnum(EDIDocumentStatus), default=EDIDocumentStatus.RECEIVED)
+    status = Column(SAEnum(EDIDocumentStatus, values_callable=lambda x: [e.value for e in x]), default=EDIDocumentStatus.RECEIVED)
     parsed_data = Column(JSON, nullable=True)
     error_message = Column(Text, nullable=True)
     sender_id = Column(String(100), nullable=True)

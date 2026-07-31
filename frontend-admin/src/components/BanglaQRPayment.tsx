@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { paymentsAPI } from '@/lib/api'
 import { formatCurrency } from '@/lib/utils'
 import { QRCodeSVG } from 'qrcode.react'
-import { CheckCircle, XCircle, Smartphone, RefreshCw } from 'lucide-react'
+import { CheckCircle, XCircle, Smartphone, RefreshCw, FlaskConical } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface BanglaQRPaymentProps {
@@ -22,6 +22,7 @@ export default function BanglaQRPayment({ orderId, amount, onSuccess, onFailed, 
   const [transactionId, setTransactionId] = useState('')
   const [paymentUrl, setPaymentUrl] = useState('')
   const [loading, setLoading] = useState(true)
+  const [simulating, setSimulating] = useState(false)
   const [error, setError] = useState('')
   const [pollCount, setPollCount] = useState(0)
 
@@ -77,6 +78,25 @@ export default function BanglaQRPayment({ orderId, amount, onSuccess, onFailed, 
     }
     setPollCount(prev => prev + 1)
   }, [transactionId, status, onSuccess, onFailed, onCancel])
+
+  const simulateSuccess = async () => {
+    if (!orderId || simulating) return
+    setSimulating(true)
+    try {
+      const res = await paymentsAPI.fakeSimulate(orderId, 'bangla_qr')
+      if (res.data.status === 'SUCCESS') {
+        setStatus('success')
+        toast.success('Test payment simulated successfully!')
+        onSuccess(transactionId || res.data.transaction_id)
+      } else {
+        toast.error('Simulation failed')
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.detail || 'Simulation failed')
+    } finally {
+      setSimulating(false)
+    }
+  }
 
   useEffect(() => {
     initiatePayment()
@@ -197,6 +217,15 @@ export default function BanglaQRPayment({ orderId, amount, onSuccess, onFailed, 
         <div className="flex items-center justify-center gap-2 text-sm text-gray-500 mb-6">
           <div className="animate-spin"><RefreshCw className="w-4 h-4" /></div>
           <span>Waiting for payment... ({pollCount * 4}s)</span>
+        </div>
+
+        <div className="border-t pt-4">
+          <p className="text-xs text-gray-400 mb-3">Testing mode — simulate a successful payment</p>
+          <button onClick={simulateSuccess} disabled={simulating}
+            className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 bg-green-600 text-white rounded-xl font-medium hover:bg-green-700 transition disabled:opacity-50">
+            <FlaskConical className="w-5 h-5" />
+            {simulating ? 'Simulating...' : 'Simulate Success (Test)'}
+          </button>
         </div>
 
         <div className="border-t pt-4">

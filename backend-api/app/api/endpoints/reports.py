@@ -1,18 +1,25 @@
-import logging
-from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query
+﻿import logging
+from datetime import datetime, timedelta, timezone, date
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, text
+from sqlalchemy import text
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_permission
-from app.models.order import Order, OrderStatus, PaymentStatus
-from app.models.product import Product, Category
-from app.models.member import Member, MembershipStatus
+from app.core.deps import require_permission
+
+
+
 from app.models.user import User
 
 logger = logging.getLogger("pos_erp.reports")
 router = APIRouter(prefix="/reports", tags=["Reports"])
+
+
+def _dt(value: str) -> datetime:
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return datetime.combine(date.fromisoformat(value), datetime.min.time())
 
 
 @router.get("/sales/summary")
@@ -36,7 +43,7 @@ async def sales_summary(
             FROM orders
             WHERE created_at >= :start AND created_at <= :end2
               AND status != 'cancelled'
-        """), {"start": start, "end2": end + " 23:59:59"}
+        """), {"start": _dt(start), "end2": _dt(end + " 23:59:59")}
     )
     row = result.fetchone()
 
@@ -51,7 +58,7 @@ async def sales_summary(
             GROUP BY DATE(created_at)
             ORDER BY DATE(created_at) DESC
             LIMIT 30
-        """), {"start": start, "end2": end + " 23:59:59"}
+        """), {"start": _dt(start), "end2": _dt(end + " 23:59:59")}
     )
 
     return {
@@ -81,7 +88,7 @@ async def sales_by_payment(
             WHERE created_at >= :start AND created_at <= :end2
               AND status != 'cancelled'
             GROUP BY payment_method
-        """), {"start": start, "end2": end + " 23:59:59"}
+        """), {"start": _dt(start), "end2": _dt(end + " 23:59:59")}
     )
     return [{"method": r[0], "count": r[1], "total": float(r[2])} for r in result.fetchall()]
 
@@ -117,7 +124,7 @@ async def sales_date_wise(
               AND status != 'cancelled'
             GROUP BY {date_expr}
             ORDER BY {date_expr} DESC
-        """), {"start": start_date, "end2": end_date + " 23:59:59"}
+        """), {"start": _dt(start_date), "end2": _dt(end_date + " 23:59:59")}
     )
     return [
         {
@@ -152,7 +159,7 @@ async def sales_hourly(
               AND status != 'cancelled'
             GROUP BY EXTRACT(HOUR FROM created_at)
             ORDER BY hour
-        """), {"start": start, "end2": end + " 23:59:59"}
+        """), {"start": _dt(start), "end2": _dt(end + " 23:59:59")}
     )
     return [
         {"hour": int(r[0]), "total_orders": r[1], "total_revenue": float(r[2]), "avg_order": float(r[3])}
@@ -215,7 +222,7 @@ async def product_sales(
         WHERE o.created_at >= :start AND o.created_at <= :end2
           AND o.status != 'cancelled'
     """
-    params = {"start": start_date, "end2": end_date + " 23:59:59"}
+    params = {"start": _dt(start_date), "end2": _dt(end_date + " 23:59:59")}
     if product_id:
         query += " AND p.id = :product_id"
         params["product_id"] = product_id
@@ -260,7 +267,7 @@ async def category_sales(
                 AND o.created_at >= :start AND o.created_at <= :end2
             GROUP BY c.id, c.name
             ORDER BY total_revenue DESC
-        """), {"start": start_date, "end2": end_date + " 23:59:59"}
+        """), {"start": _dt(start_date), "end2": _dt(end_date + " 23:59:59")}
     )
     return [
         {
@@ -298,7 +305,7 @@ async def member_purchases(
             AND o.status != 'cancelled'
         WHERE m.status = 'active'
     """
-    params = {"start": start, "end2": end + " 23:59:59"}
+    params = {"start": _dt(start), "end2": _dt(end + " 23:59:59")}
     if member_id:
         query += " AND m.id = :member_id"
         params["member_id"] = member_id
@@ -370,7 +377,7 @@ async def stock_movements(
         LEFT JOIN warehouses w ON sm.warehouse_id = w.id
         WHERE sm.created_at >= :start AND sm.created_at <= :end2
     """
-    params = {"start": start, "end2": end + " 23:59:59"}
+    params = {"start": _dt(start), "end2": _dt(end + " 23:59:59")}
     if product_id:
         query += " AND sm.product_id = :product_id"
         params["product_id"] = product_id
@@ -413,7 +420,7 @@ async def purchase_summary(
                 COUNT(CASE WHEN status = 'cancelled' THEN 1 END) as cancelled
             FROM purchase_orders
             WHERE created_at >= :start AND created_at <= :end2
-        """), {"start": start, "end2": end + " 23:59:59"}
+        """), {"start": _dt(start), "end2": _dt(end + " 23:59:59")}
     )
     row = result.fetchone()
 
@@ -425,7 +432,7 @@ async def purchase_summary(
             WHERE created_at >= :start AND created_at <= :end2
             GROUP BY DATE(created_at)
             ORDER BY DATE(created_at) DESC
-        """), {"start": start, "end2": end + " 23:59:59"}
+        """), {"start": _dt(start), "end2": _dt(end + " 23:59:59")}
     )
 
     return {
@@ -463,7 +470,7 @@ async def purchases_by_vendor(
             GROUP BY v.id, v.name
             ORDER BY total_purchased DESC
             LIMIT :lim
-        """), {"start": start, "end2": end + " 23:59:59", "lim": limit}
+        """), {"start": _dt(start), "end2": _dt(end + " 23:59:59"), "lim": limit}
     )
     return [
         {
@@ -553,7 +560,7 @@ async def profit_loss(
             JOIN products p ON oi.product_id = p.id
             WHERE o.created_at >= :start AND o.created_at <= :end2
               AND o.status != 'cancelled'
-        """), {"start": start_date, "end2": end_date + " 23:59:59"}
+        """), {"start": _dt(start_date), "end2": _dt(end_date + " 23:59:59")}
     )
     sales_row = sales.fetchone()
 
@@ -563,7 +570,7 @@ async def profit_loss(
             FROM purchase_orders
             WHERE created_at >= :start AND created_at <= :end2
               AND status IN ('approved', 'received')
-        """), {"start": start_date, "end2": end_date + " 23:59:59"}
+        """), {"start": _dt(start_date), "end2": _dt(end_date + " 23:59:59")}
     )
     purchase_row = purchases.fetchone()
 
@@ -607,7 +614,7 @@ async def cashier_performance(
             WHERE u.role = 'cashier'
             GROUP BY u.id, u.full_name
             ORDER BY total_sales DESC
-        """), {"start": start, "end2": end + " 23:59:59"}
+        """), {"start": _dt(start), "end2": _dt(end + " 23:59:59")}
     )
     return [
         {

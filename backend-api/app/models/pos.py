@@ -1,6 +1,6 @@
-import uuid
+﻿import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Boolean, DateTime, Float, Integer, Text, Enum as SAEnum
+from sqlalchemy import Column, String, DateTime, Float, Integer, Text, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from sqlalchemy import ForeignKey
@@ -21,7 +21,7 @@ class POSSession(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     session_number = Column(String(20), unique=True, nullable=False)
     cashier_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
-    status = Column(SAEnum(SessionStatus), default=SessionStatus.OPEN)
+    status = Column(SAEnum(SessionStatus, values_callable=lambda x: [e.value for e in x]), default=SessionStatus.OPEN)
     opening_balance = Column(Float, default=0.0)
     closing_balance = Column(Float, nullable=True)
     total_sales = Column(Float, default=0.0)

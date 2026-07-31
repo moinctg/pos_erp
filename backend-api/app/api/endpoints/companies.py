@@ -6,7 +6,7 @@ from typing import Optional
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.models.company import Company, InterCompanyTransaction
+from app.models.company import Company
 from app.models.user import User
 
 router = APIRouter(prefix="/companies", tags=["Companies"])

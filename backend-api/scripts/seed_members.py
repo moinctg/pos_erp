@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 from sqlalchemy import select
 
-from app.core.database import async_session_factory
+from app.core.database import async_session
 from app.models.member import Member, MembershipStatus, MemberCard
 from app.models.user import User
 
@@ -237,7 +237,7 @@ MEMBERS = [
 
 
 async def main():
-    async with async_session_factory() as db:
+    async with async_session() as db:
         res = await db.execute(select(Member))
         existing = res.scalars().all()
 

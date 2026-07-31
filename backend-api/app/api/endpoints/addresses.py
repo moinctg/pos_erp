@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.models.shipping_address import ShippingAddress
-from app.models.member import Member, MembershipStatus
+from app.models.member import Member
 from app.api.endpoints.orders import get_current_member
 
 router = APIRouter(prefix="/addresses", tags=["Addresses"])

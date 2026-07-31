@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { subscriptionsAPI, productsAPI } from '@/lib/api'
+import { subscriptionsAPI, membersAPI, productsAPI } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { Card } from '@/components/ui/Card'
 import { toast } from 'sonner'
@@ -18,7 +18,7 @@ export default function SubscriptionsPage() {
   const queryClient = useQueryClient()
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({
-    product_id: '', quantity: 1, frequency: 'monthly',
+    member_id: '', product_id: '', quantity: 1, frequency: 'monthly',
     delivery_method: 'pickup', delivery_address: '', notes: '', auto_pay: false,
   })
 
@@ -30,6 +30,11 @@ export default function SubscriptionsPage() {
   const { data: products } = useQuery({
     queryKey: ['products'],
     queryFn: () => productsAPI.list({ size: 100 }).then(r => r.data?.items || []),
+  })
+
+  const { data: members } = useQuery({
+    queryKey: ['members'],
+    queryFn: () => membersAPI.list({ size: 100 }).then(r => r.data?.items || []),
   })
 
   const createMutation = useMutation({
@@ -65,6 +70,14 @@ export default function SubscriptionsPage() {
       {showForm && (
         <Card className="p-6">
           <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Member *</label>
+              <select value={form.member_id} onChange={e => setForm({ ...form, member_id: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" required>
+                <option value="">Select member</option>
+                {members?.map((m: any) => <option key={m.id} value={m.id}>{m.full_name} ({m.phone})</option>)}
+              </select>
+            </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Product *</label>
               <select value={form.product_id} onChange={e => setForm({ ...form, product_id: e.target.value })}

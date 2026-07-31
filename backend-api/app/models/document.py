@@ -1,4 +1,4 @@
-import uuid
+﻿import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, DateTime, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
@@ -28,11 +28,11 @@ class Document(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=False)
-    document_type = Column(SAEnum(DocumentType), nullable=False)
+    document_type = Column(SAEnum(DocumentType, values_callable=lambda x: [e.value for e in x]), nullable=False)
     file_url = Column(String(500), nullable=False)
     file_name = Column(String(255), nullable=True)
     mime_type = Column(String(100), nullable=True)
-    status = Column(SAEnum(DocumentStatus), default=DocumentStatus.PENDING)
+    status = Column(SAEnum(DocumentStatus, values_callable=lambda x: [e.value for e in x]), default=DocumentStatus.PENDING)
     verified_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     verified_at = Column(DateTime(timezone=True), nullable=True)
     rejection_reason = Column(String(500), nullable=True)

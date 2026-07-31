@@ -80,14 +80,14 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-        {stats.map((stat) => {
+        {stats.map((stat, i) => {
           const Icon = stat.icon
           return (
-            <Card key={stat.label} className="p-5">
+            <Card key={stat.label} className={`p-5 card-lift animate-fade-in-up stagger-${i + 1} opacity-0`} style={{animationFillMode: 'forwards'}}>
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs text-gray-500 font-medium uppercase tracking-wide">{stat.label}</p>
-                  <p className="text-xl font-bold mt-1">{stat.value}</p>
+                  <p className="text-xl font-bold mt-1 stat-value-animated">{stat.value}</p>
                 </div>
                 <div className={`p-2.5 rounded-lg ${stat.bg}`}>
                   <Icon className={`w-5 h-5 ${stat.color}`} />
@@ -98,8 +98,8 @@ export default function DashboardPage() {
         })}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="p-6 lg:col-span-2">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6" style={{animation: 'fade-in-up 0.5s ease-out 0.3s both'}}>
+        <Card className="p-6 lg:col-span-2 card-lift">
           <h3 className="font-semibold text-gray-900 mb-4 flex items-center gap-2">
             <Brain className="w-5 h-5 text-blue-600" />
             AI Assistant

@@ -1,22 +1,26 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
-from uuid import uuid4
+from uuid import UUID
 from datetime import datetime, timezone, date
 import random, string
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_permission
+from app.core.deps import require_permission
 from app.models.pos import POSSession, SessionStatus
 from app.models.order import Order, OrderItem, OrderStatus, OrderType, PaymentMethod, PaymentStatus
 from app.models.product import Product
+from app.models.inventory import Inventory, StockMovement, MovementType
 from app.models.member import Member
 from app.models.user import User
 from app.models.company import Company
 from app.models.accounting import JournalEntry, JournalLine, Account, AccountType
-from app.schemas.order import OrderCreate, OrderResponse, OrderListResponse, OrderItemCreate
+from app.schemas.order import OrderCreate, OrderResponse, OrderListResponse
 from app.schemas.pos import POSSessionCreate, POSSessionResponse, POSSessionClose
+from app.services.stock_service import deduct_order_stock
+from app.models.coupon import Coupon
+from app.api.endpoints.promotions import validate_coupon_code
 
 router = APIRouter(prefix="/pos", tags=["POS"])
 
@@ -148,7 +152,13 @@ async def create_order(
         created_by=current_user.id,
         customer_name=data.customer_name,
         customer_phone=data.customer_phone,
+        customer_email=data.customer_email,
+        customer_address=data.customer_address,
+        customer_birthday=data.customer_birthday,
+        customer_gender=data.customer_gender,
+        customer_notes=data.customer_notes,
         member_id=data.member_id,
+        notes=data.notes,
     )
 
     subtotal = 0.0
@@ -187,12 +197,27 @@ async def create_order(
 
     order.items = items_list
     order.subtotal = subtotal
-    order.discount_amount = total_discount
-    order.total_amount = subtotal - total_discount
+    order.discount_amount = total_discount + (data.discount_amount or 0)
+    order.tax_amount = data.tax_amount or 0.0
+    order.delivery_charge = data.delivery_charge or 0.0
+    order.total_amount = subtotal - order.discount_amount + order.tax_amount + order.delivery_charge
+
+    if data.coupon_code:
+        coupon_result = await validate_coupon_code(data.coupon_code, order.total_amount, db)
+        if coupon_result:
+            order.coupon_id = UUID(coupon_result["coupon_id"])
+            order.coupon_code = coupon_result["code"]
+            order.coupon_discount = coupon_result["discount_amount"]
+            order.total_amount -= coupon_result["discount_amount"]
+            coup_result = await db.execute(select(Coupon).where(Coupon.id == UUID(coupon_result["coupon_id"])))
+            coup = coup_result.scalar_one_or_none()
+            if coup:
+                coup.used_count += 1
+
     order.payment_method = data.payment_method
     order.payment_status = PaymentStatus.PAID
     order.paid_amount = order.total_amount
-    order.change_amount = data.cash_received - order.total_amount if data.cash_received and data.payment_method == "cash" else 0.0
+    order.change_amount = data.cash_received - order.total_amount if data.cash_received is not None and data.payment_method == "cash" else 0.0
     order.status = OrderStatus.COMPLETED
     order.completed_at = datetime.now(timezone.utc)
 
@@ -208,8 +233,14 @@ async def create_order(
     await db.refresh(order)
 
     try:
+        await deduct_order_stock(db, order, str(current_user.id))
+    except Exception as exc:
+        import logging
+        logging.getLogger("pos_erp.pos").warning(f"Stock deduction failed: {exc}")
+
+    try:
         await post_sales_voucher(db, order, current_user.id)
-    except Exception as exc:  # best-effort accounting post
+    except Exception as exc:
         import logging
         logging.getLogger("pos_erp.pos").warning(f"Sales voucher not posted: {exc}")
 
@@ -224,6 +255,7 @@ async def list_orders(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
     status: str = Query(None),
+    search: str = Query(None),
     date_from: str = Query(None),
     date_to: str = Query(None),
     db: AsyncSession = Depends(get_db),
@@ -233,6 +265,14 @@ async def list_orders(
 
     if status:
         query = query.where(Order.status == status)
+    if search:
+        query = query.where(
+            or_(
+                Order.order_number.ilike(f"%{search}%"),
+                Order.customer_name.ilike(f"%{search}%"),
+                Order.customer_phone.ilike(f"%{search}%"),
+            )
+        )
     if date_from:
         query = query.where(Order.created_at >= date_from)
     if date_to:
@@ -248,6 +288,58 @@ async def list_orders(
     orders = result.scalars().all()
 
     return OrderListResponse(items=orders, total=total or 0, page=page, size=size)
+
+
+@router.get("/orders/held", response_model=list[dict])
+async def list_held_orders(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("pos:read")),
+):
+    result = await db.execute(
+        select(Order).options(selectinload(Order.items))
+        .where(Order.status == OrderStatus.HOLD)
+        .order_by(Order.created_at.desc()).limit(20)
+    )
+    return [
+        {
+            "id": str(o.id), "order_number": o.order_number,
+            "customer_name": o.customer_name, "item_count": len(o.items),
+            "total_amount": o.total_amount,
+            "created_at": o.created_at.isoformat(),
+            "items": [{
+                "product_id": str(i.product_id), "product_name": i.product_name,
+                "sku": i.sku, "quantity": i.quantity,
+                "unit_price": i.unit_price, "discount_percent": i.discount_percent,
+                "total_price": i.total_price, "is_member_price": i.is_member_price,
+            } for i in o.items],
+        }
+        for o in result.scalars().all()
+    ]
+
+
+@router.get("/orders/hold")
+async def list_held_orders_alt(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("pos:read")),
+):
+    result = await db.execute(
+        select(Order).options(selectinload(Order.items))
+        .where(Order.status == OrderStatus.HOLD)
+        .order_by(Order.updated_at.asc())
+    )
+    orders = result.scalars().all()
+    return [
+        {
+            "id": str(o.id),
+            "order_number": o.order_number,
+            "customer": o.customer_name or "Walk-in",
+            "items": len(o.items),
+            "total": o.total_amount,
+            "held_at": str(o.updated_at),
+            "elapsed_minutes": int((datetime.now(timezone.utc) - o.updated_at).total_seconds() / 60) if o.updated_at else 0,
+        }
+        for o in orders
+    ]
 
 
 @router.get("/orders/{order_id}", response_model=OrderResponse)
@@ -432,31 +524,6 @@ async def resume_order(
     }
 
 
-@router.get("/orders/hold")
-async def list_held_orders(
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_permission("pos:read")),
-):
-    result = await db.execute(
-        select(Order).options(selectinload(Order.items))
-        .where(Order.status == OrderStatus.HOLD)
-        .order_by(Order.updated_at.asc())
-    )
-    orders = result.scalars().all()
-    return [
-        {
-            "id": str(o.id),
-            "order_number": o.order_number,
-            "customer": o.customer_name or "Walk-in",
-            "items": len(o.items),
-            "total": o.total_amount,
-            "held_at": str(o.updated_at),
-            "elapsed_minutes": int((datetime.now(timezone.utc) - o.updated_at).total_seconds() / 60) if o.updated_at else 0,
-        }
-        for o in orders
-    ]
-
-
 @router.post("/orders/{order_id}/cancel")
 async def cancel_order(
     order_id: str,
@@ -472,8 +539,88 @@ async def cancel_order(
     if order.status in (OrderStatus.CANCELLED, OrderStatus.COMPLETED):
         raise HTTPException(status_code=400, detail=f"Order is already {order.status.value}")
     order.status = OrderStatus.CANCELLED
+
+    # Restore stock for each item
+    for item in order.items:
+        inv_result = await db.execute(
+            select(Inventory).where(Inventory.product_id == item.product_id).limit(1)
+        )
+        inv = inv_result.scalar_one_or_none()
+        if inv:
+            inv.quantity += item.quantity
+            inv.available_quantity += item.quantity
+            movement = StockMovement(
+                product_id=item.product_id,
+                warehouse_id=inv.warehouse_id,
+                movement_type=MovementType.RETURN,
+                quantity=item.quantity,
+                reference_type="pos_cancel",
+                reference_id=order.id,
+                notes=f"Cancel {order.order_number} from POS ({item.product_name})",
+                created_by=current_user.id,
+            )
+            db.add(movement)
+
     await db.flush()
     return {"message": "Order cancelled", "order_number": order.order_number}
+
+
+@router.post("/orders/hold")
+async def hold_order(
+    data: OrderCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("pos:write")),
+):
+    order = Order(
+        order_number=generate_order_number(),
+        order_type=OrderType.POS,
+        status=OrderStatus.HOLD,
+        created_by=current_user.id,
+        customer_name=data.customer_name or "Held Cart",
+        customer_phone=data.customer_phone,
+    )
+
+    items_list = []
+    for item_data in data.items:
+        product = await db.execute(select(Product).where(Product.id == item_data.product_id))
+        product_obj = product.scalar_one_or_none()
+        if not product_obj:
+            continue
+        unit_price = item_data.unit_price
+        discount_amt = unit_price * item_data.quantity * (item_data.discount_percent / 100)
+        total_price = (unit_price * item_data.quantity) - discount_amt
+        order_item = OrderItem(
+            product_id=product_obj.id, product_name=product_obj.name,
+            sku=product_obj.sku, barcode=product_obj.barcode,
+            quantity=item_data.quantity, unit_price=unit_price,
+            discount_percent=item_data.discount_percent,
+            discount_amount=discount_amt, total_price=total_price,
+            is_member_price=item_data.is_member_price,
+        )
+        items_list.append(order_item)
+
+    order.items = items_list
+    order.subtotal = sum(i.quantity * i.unit_price for i in items_list)
+    order.total_amount = order.subtotal - sum(i.discount_amount for i in items_list)
+    db.add(order)
+    await db.flush()
+    await db.refresh(order)
+    return {"message": "Order held", "order_id": str(order.id), "order_number": order.order_number}
+
+
+@router.delete("/orders/held/{order_id}")
+async def delete_held_order(
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("pos:write")),
+):
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one_or_none()
+    if not order or order.status != OrderStatus.HOLD:
+        raise HTTPException(status_code=404, detail="Held order not found")
+    await db.delete(order)
+    await db.flush()
+    return {"message": "Held order deleted"}
 
 
 @router.post("/split-payment/{order_id}")

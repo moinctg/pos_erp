@@ -1,6 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select
 from datetime import date, timedelta
 from pydantic import BaseModel
 
@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.subscription import RecurringOrder, SubscriptionFrequency, SubscriptionStatus
 from app.models.member import Member
+
 from app.models.product import Product
 from app.models.user import User
 
@@ -15,6 +16,7 @@ router = APIRouter(prefix="/subscriptions", tags=["Subscriptions"])
 
 
 class SubscriptionCreate(BaseModel):
+    member_id: str
     product_id: str
     quantity: float
     frequency: str
@@ -85,8 +87,12 @@ async def create_subscription(
     if not product.scalar_one_or_none():
         raise HTTPException(status_code=404, detail="Product not found")
 
+    member = await db.execute(select(Member).where(Member.id == data.member_id))
+    if not member.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Member not found")
+
     sub = RecurringOrder(
-        member_id=None,
+        member_id=data.member_id,
         product_id=data.product_id,
         quantity=data.quantity,
         frequency=SubscriptionFrequency(data.frequency),

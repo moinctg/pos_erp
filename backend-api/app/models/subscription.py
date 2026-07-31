@@ -1,6 +1,6 @@
-import uuid
-from datetime import datetime, timezone, date
-from sqlalchemy import Column, String, Boolean, DateTime, Date, Float, Integer, Text, Enum as SAEnum
+﻿import uuid
+from datetime import datetime, timezone
+from sqlalchemy import Column, String, Boolean, DateTime, Date, Float, Text, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from sqlalchemy import ForeignKey
@@ -31,10 +31,10 @@ class RecurringOrder(Base):
     member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=False)
     product_id = Column(UUID(as_uuid=True), ForeignKey("products.id"), nullable=False)
     quantity = Column(Float, nullable=False)
-    frequency = Column(SAEnum(SubscriptionFrequency), nullable=False)
+    frequency = Column(SAEnum(SubscriptionFrequency, values_callable=lambda x: [e.value for e in x]), nullable=False)
     next_delivery_date = Column(Date, nullable=False)
     last_delivery_date = Column(Date, nullable=True)
-    status = Column(SAEnum(SubscriptionStatus), default=SubscriptionStatus.ACTIVE)
+    status = Column(SAEnum(SubscriptionStatus, values_callable=lambda x: [e.value for e in x]), default=SubscriptionStatus.ACTIVE)
     delivery_method = Column(String(20), default="pickup")
     delivery_address = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)

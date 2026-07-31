@@ -12,10 +12,11 @@ from app.models.notification import Notification, Campaign
 from app.models.audit_log import AuditLog, AuditAction
 from app.models.document import Document, DocumentType, DocumentStatus
 from app.models.subscription import RecurringOrder, RecurringOrderHistory, SubscriptionFrequency, SubscriptionStatus
+from app.models.delivery import DeliveryZone, DeliveryStatusLog
 from app.models.tracking import DeliveryTracking
 from app.models.company import Company, InterCompanyTransaction
 from app.models.budget import Budget, BudgetScenario
-from app.models.trigger import DripCampaign, TriggerEvent
+
 from app.models.oauth import OAuthConnection, OAuthProvider
 from app.models.currency import FXRate, CurrencyCode
 from app.models.edi import EDIDocument, EDIDocumentType, EDIDocumentStatus
@@ -23,6 +24,7 @@ from app.models.monthly_obligation import MonthlyObligation, ObligationStatus
 from app.models.ecommerce import Wishlist, ProductReview
 from app.models.shipping_address import ShippingAddress
 from app.models.coupon import Coupon, DiscountType
+from app.models.promotion import Promotion, PromotionType, PromotionApplyTo, PromotionProduct, PromotionCategory, TieredPricing
 from app.models.settings import SystemSetting, POSPrinterConfig
 
 __all__ = [
@@ -39,7 +41,7 @@ __all__ = [
     "AuditLog", "AuditAction",
     "Document", "DocumentType", "DocumentStatus",
     "RecurringOrder", "RecurringOrderHistory", "SubscriptionFrequency", "SubscriptionStatus",
-    "DeliveryTracking",
+    "DeliveryZone", "DeliveryStatusLog", "DeliveryTracking",
     "Company", "InterCompanyTransaction",
     "Budget", "BudgetScenario",
     "OAuthConnection", "OAuthProvider",
@@ -49,5 +51,6 @@ __all__ = [
     "Wishlist", "ProductReview",
     "ShippingAddress",
     "Coupon", "DiscountType",
+    "Promotion", "PromotionType", "PromotionApplyTo", "PromotionProduct", "PromotionCategory", "TieredPricing",
     "SystemSetting", "POSPrinterConfig",
 ]

@@ -1,4 +1,4 @@
-import uuid
+﻿import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, Text, DateTime, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
@@ -24,7 +24,7 @@ class AuditLog(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), nullable=True)
     username = Column(String(100), nullable=True)
-    action = Column(SAEnum(AuditAction), nullable=False)
+    action = Column(SAEnum(AuditAction, values_callable=lambda x: [e.value for e in x]), nullable=False)
     resource_type = Column(String(100), nullable=False)
     resource_id = Column(String(100), nullable=True)
     details = Column(Text, nullable=True)

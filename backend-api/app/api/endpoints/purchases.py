@@ -1,23 +1,23 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, text, or_
+from sqlalchemy import select, func, text
 from sqlalchemy.orm import selectinload
 from uuid import uuid4
 from datetime import datetime, timezone, date
 import random, string
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_permission
+from app.core.deps import require_permission
 from app.models.purchase import PurchaseOrder, PurchaseOrderItem, PurchaseReceipt, PurchaseOrderStatus
 from app.models.vendor import Vendor
-from app.models.inventory import Warehouse, Inventory, StockMovement, MovementType, Batch
+from app.models.inventory import Warehouse, Inventory, StockMovement, MovementType
 from app.models.product import Product
 from app.models.user import User
 from app.schemas.purchase import (
     PurchaseOrderCreate, PurchaseOrderUpdate, PurchaseOrderResponse,
     PurchaseOrderListResponse, PurchaseOrderItemResponse,
     PurchaseReceiptCreate, PurchaseReceiptResponse,
-    VendorPerformanceResponse,
+    VendorPerformanceResponse, PODashboardResponse,
 )
 
 router = APIRouter(prefix="/purchases", tags=["Purchases"])
@@ -435,6 +435,72 @@ async def vendor_performance(
             overall_score=round((float(row[4] or 0) * 0.4 + float(row[5] or 0) * 0.35 + float(row[6] or 0) * 0.25), 2),
         )
         for row in rows
+    ]
+
+
+@router.get("/dashboard", response_model=PODashboardResponse)
+async def po_dashboard(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("purchase:read")),
+):
+    total_pos = (await db.execute(select(func.count(PurchaseOrder.id)))).scalar() or 0
+
+    pending_approval = (await db.execute(
+        select(func.count(PurchaseOrder.id)).where(PurchaseOrder.status == PurchaseOrderStatus.PENDING)
+    )).scalar() or 0
+
+    overdue = (await db.execute(
+        select(func.count(PurchaseOrder.id)).where(
+            PurchaseOrder.status.in_([PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PARTIALLY_RECEIVED]),
+            PurchaseOrder.expected_delivery_date.isnot(None),
+            PurchaseOrder.expected_delivery_date < date.today(),
+        )
+    )).scalar() or 0
+
+    received_this_month = (await db.execute(
+        select(func.coalesce(func.sum(PurchaseOrder.total_amount), 0)).where(
+            PurchaseOrder.status == PurchaseOrderStatus.RECEIVED,
+            func.date_trunc("month", PurchaseOrder.delivered_at) == func.date_trunc("month", datetime.now(timezone.utc)),
+        )
+    )).scalar() or 0
+
+    pending_total = (await db.execute(
+        select(func.coalesce(func.sum(PurchaseOrder.total_amount), 0)).where(
+            PurchaseOrder.status.in_([PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PARTIALLY_RECEIVED])
+        )
+    )).scalar() or 0
+
+    return PODashboardResponse(
+        total_pos=total_pos,
+        pending_approval=pending_approval,
+        overdue_deliveries=overdue,
+        received_this_month=float(received_this_month),
+        pending_receipt_total=float(pending_total),
+    )
+
+
+@router.get("/{po_id}/receipts", response_model=list[PurchaseReceiptResponse])
+async def get_po_receipts(
+    po_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("purchase:read")),
+):
+    result = await db.execute(select(PurchaseOrder).where(PurchaseOrder.id == po_id))
+    if not result.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Purchase order not found")
+
+    receipts = await db.execute(
+        select(PurchaseReceipt).where(PurchaseReceipt.purchase_order_id == po_id)
+        .order_by(PurchaseReceipt.created_at.desc())
+    )
+    return [
+        PurchaseReceiptResponse(
+            id=r.id, receipt_number=r.receipt_number,
+            purchase_order_id=r.purchase_order_id,
+            received_date=r.received_date, notes=r.notes,
+            created_by=r.created_by,
+        )
+        for r in receipts.scalars().all()
     ]
 
 

@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.core.database import get_db
 from app.core.security import decode_token
 from app.models.user import User
+from app.models.role import RolePermission
 
 security = HTTPBearer()
 
@@ -34,7 +35,8 @@ ROLE_PERMISSIONS = {
         "vendor:*", "report:*", "accounting:*", "pos:*", "member:*",
         "delivery:*", "company:*", "currency:*", "coupon:*", "budget:*",
         "tracking:*", "payment:*", "marketing:*", "dashboard:*", "setting:*",
-        "subscription:*", "insight:*", "ecommerce:*", "edi:*", "crm:*",
+        "subscription:*", "insight:*", "ecommerce:*", "edi:*", "crm:*", "hr:*", "promotion:*",
+        "backup:*",
     ],
     "inventory": [
         "product:read", "product:write", "product:import",
@@ -62,17 +64,53 @@ ROLE_PERMISSIONS = {
 }
 
 
+def _check_permission(permission: str, perms: list[str]) -> bool:
+    if "*" in perms:
+        return True
+    if permission in perms:
+        return True
+    for p in perms:
+        if p.endswith(":*") and permission.startswith(p[:-1]):
+            return True
+    return False
+
+
+async def get_db_permissions(role: str, db: AsyncSession) -> list[str]:
+    try:
+        result = await db.execute(select(RolePermission).where(RolePermission.role == role))
+        rp = result.scalar_one_or_none()
+        if rp:
+            perms_dict = rp.permissions
+            expanded = []
+            for module, actions in perms_dict.items():
+                if actions == ["*"]:
+                    expanded.append(f"{module}:*")
+                else:
+                    for action in actions:
+                        expanded.append(f"{module}:{action}")
+            if expanded:
+                return expanded
+    except Exception:
+        pass
+    return []
+
+
 def require_permission(permission: str):
-    async def check_permission(current_user: User = Depends(get_current_user)) -> User:
+    async def check_permission(
+        current_user: User = Depends(get_current_user),
+        db: AsyncSession = Depends(get_db),
+    ) -> User:
         role = current_user.role.value
-        perms = ROLE_PERMISSIONS.get(role, [])
-        if "*" in perms:
-            return current_user
-        if permission in perms:
-            return current_user
-        for p in perms:
-            if p.endswith(":*") and permission.startswith(p[:-1]):
+
+        db_perms = await get_db_permissions(role, db)
+        if db_perms:
+            if _check_permission(permission, db_perms):
                 return current_user
+        else:
+            perms = ROLE_PERMISSIONS.get(role, [])
+            if _check_permission(permission, perms):
+                return current_user
+
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Role '{role}' does not have permission: {permission}",

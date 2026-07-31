@@ -6,13 +6,18 @@ import { productsAPI } from '@/lib/api'
 import { formatCurrency } from '@/lib/utils'
 import { Card } from '@/components/ui/Card'
 import { toast } from 'sonner'
-import { Search, Plus, Upload, X, Edit3, Trash2, Image as ImageIcon } from 'lucide-react'
+import ProductUOMManager from '@/components/products/ProductUOMManager'
+import BulkPriceUpdater from '@/components/products/BulkPriceUpdater'
+import VariantMatrixEditor from '@/components/products/VariantMatrixEditor'
+import BOMManager from '@/components/products/BOMManager'
+import { Search, Plus, Upload, X, Edit3, Trash2, Image as ImageIcon, Package, DollarSign, Layers, Boxes, Eye, EyeOff } from 'lucide-react'
 
 const defaultForm = {
   name: '', sku: '', barcode: '', selling_price: 0, purchase_price: 0,
   member_price: 0, wholesale_price: 0, discount_percent: 0, tax_percent: 0,
   product_type: 'grocery', description: '', min_stock_level: 0, max_stock_level: 0,
   category_id: '', brand_id: '', unit_id: '', has_expiry: false,
+  is_active: true,
   weight: 0, weight_unit: '',
   reorder_point: 0, reorder_quantity: 0,
   is_digital: false, has_serial: false, has_batch: false,
@@ -42,6 +47,10 @@ export default function ProductsPage() {
   const [showUnitForm, setShowUnitForm] = useState(false)
   const [newUnitName, setNewUnitName] = useState('')
   const [newUnitShort, setNewUnitShort] = useState('')
+  const [uomProduct, setUomProduct] = useState<any>(null)
+  const [showBulkPrice, setShowBulkPrice] = useState(false)
+  const [variantProduct, setVariantProduct] = useState<any>(null)
+  const [bomProduct, setBomProduct] = useState<any>(null)
 
   const resetForm = () => { setFormData({ ...defaultForm }); setPreviewImg('') }
 
@@ -174,6 +183,7 @@ export default function ProductsPage() {
       max_stock_level: product.max_stock_level || 0,
       category_id: product.category_id || '', brand_id: product.brand_id || '',
       unit_id: product.unit_id || '', has_expiry: product.has_expiry || false,
+      is_active: product.is_active !== false,
       weight: product.weight || 0, weight_unit: product.weight_unit || '',
       reorder_point: product.reorder_point || 0, reorder_quantity: product.reorder_quantity || 0,
       is_digital: product.is_digital || false, has_serial: product.has_serial || false, has_batch: product.has_batch || false,
@@ -207,6 +217,10 @@ export default function ProductsPage() {
     if (confirm(`Delete product "${name}"?`)) deleteMutation.mutate(id)
   }
 
+  const toggleActive = (product: any) => {
+    updateMutation.mutate({ id: product.id, data: { is_active: !product.is_active } })
+  }
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) uploadMutation.mutate({ type: uploadType, file })
@@ -224,6 +238,10 @@ export default function ProductsPage() {
           <button onClick={() => { setShowUpload(!showUpload); setShowForm(false) }}
             className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition text-sm">
             <Upload className="w-4 h-4" /> Import CSV
+          </button>
+          <button onClick={() => setShowBulkPrice(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition text-sm">
+            <DollarSign className="w-4 h-4" /> Bulk Price
           </button>
           <button onClick={() => { setShowForm(!showForm); setShowUpload(false); resetForm(); setEditingProduct(null) }}
             className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition text-sm">
@@ -271,6 +289,13 @@ export default function ProductsPage() {
                 </label>
                 {uploadingImg && <span className="text-sm text-blue-600">Uploading...</span>}
               </div>
+            </div>
+            <div className="md:col-span-4 flex items-center gap-3 bg-gray-50 border rounded-lg p-3">
+              <input type="checkbox" id="is_active" checked={formData.is_active} onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })} className="rounded w-4 h-4" />
+              <label htmlFor="is_active" className="text-sm font-medium text-gray-800 cursor-pointer">Active — show in storefront</label>
+              <span className={`ml-auto inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${formData.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
+                {formData.is_active ? 'Active' : 'Inactive'}
+              </span>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Name *</label>
@@ -562,7 +587,13 @@ export default function ProductsPage() {
                     </td>
                     <td className="px-4 py-3 text-center">
                       <div className="flex items-center justify-center gap-1">
+                        <button onClick={() => toggleActive(product)} className={`p-1.5 rounded hover:bg-gray-100 ${product.is_active ? 'text-gray-500 hover:text-green-600' : 'text-gray-400 hover:text-green-600'}`} title={product.is_active ? 'Hide from storefront' : 'Show in storefront'}>
+                          {product.is_active ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                        </button>
                         <button onClick={() => startEdit(product)} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded" title="Edit"><Edit3 className="w-4 h-4" /></button>
+                        <button onClick={() => setBomProduct(product)} className="p-1.5 text-orange-600 hover:bg-orange-50 rounded" title="BOM/Kits"><Boxes className="w-4 h-4" /></button>
+                        <button onClick={() => setVariantProduct(product)} className="p-1.5 text-purple-600 hover:bg-purple-50 rounded" title="Variants"><Layers className="w-4 h-4" /></button>
+                        <button onClick={() => setUomProduct(product)} className="p-1.5 text-green-600 hover:bg-green-50 rounded" title="UOM"><Package className="w-4 h-4" /></button>
                         <button onClick={() => handleDelete(product.id, product.name)} className="p-1.5 text-red-600 hover:bg-red-50 rounded" title="Delete"><Trash2 className="w-4 h-4" /></button>
                       </div>
                     </td>
@@ -573,6 +604,30 @@ export default function ProductsPage() {
           </table>
         </div>
       </Card>
+      {bomProduct && (
+        <BOMManager
+          productId={bomProduct.id}
+          productName={bomProduct.name}
+          onClose={() => setBomProduct(null)}
+        />
+      )}
+      {variantProduct && (
+        <VariantMatrixEditor
+          productId={variantProduct.id}
+          productName={variantProduct.name}
+          onClose={() => setVariantProduct(null)}
+        />
+      )}
+      {uomProduct && (
+        <ProductUOMManager
+          productId={uomProduct.id}
+          productName={uomProduct.name}
+          onClose={() => setUomProduct(null)}
+        />
+      )}
+      {showBulkPrice && (
+        <BulkPriceUpdater onClose={() => setShowBulkPrice(false)} />
+      )}
     </div>
   )
 }

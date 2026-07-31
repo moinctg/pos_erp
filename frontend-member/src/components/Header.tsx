@@ -377,8 +377,10 @@ export default function Header() {
                       <div className="absolute right-0 top-full mt-1 bg-white border rounded-xl shadow-2xl w-48 py-1 z-50 animate-fade-in-down">
                         {getMemberToken() ? (
                           <>
+                            <Link href="/member/dashboard" onClick={() => setAccountMenuOpen(false)} className="block px-4 py-2.5 text-sm text-gray-600 hover:bg-primary-50 hover:text-primary-700 transition">📊 ড্যাশবোর্ড</Link>
                             <Link href="/account" onClick={() => setAccountMenuOpen(false)} className="block px-4 py-2.5 text-sm text-gray-600 hover:bg-primary-50 hover:text-primary-700 transition">সদস্য অ্যাকাউন্ট</Link>
                             <Link href="/orders" onClick={() => setAccountMenuOpen(false)} className="block px-4 py-2.5 text-sm text-gray-600 hover:bg-primary-50 hover:text-primary-700 transition">অর্ডার</Link>
+                            <Link href="/member/referrals" onClick={() => setAccountMenuOpen(false)} className="block px-4 py-2.5 text-sm text-gray-600 hover:bg-primary-50 hover:text-primary-700 transition">👥 রেফারেল</Link>
                             <Link href="/wishlist" onClick={() => setAccountMenuOpen(false)} className="block px-4 py-2.5 text-sm text-gray-600 hover:bg-primary-50 hover:text-primary-700 transition md:hidden">ইচ্ছে তালিকা</Link>
                             <Link href="/addresses" onClick={() => setAccountMenuOpen(false)} className="block px-4 py-2.5 text-sm text-gray-600 hover:bg-primary-50 hover:text-primary-700 transition">ঠিকানা</Link>
                             <Link href="/vouchers" onClick={() => setAccountMenuOpen(false)} className="block px-4 py-2.5 text-sm text-gray-600 hover:bg-primary-50 hover:text-primary-700 transition">ভাউচার</Link>

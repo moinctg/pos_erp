@@ -1,27 +1,82 @@
 import asyncio
-from fastapi import APIRouter, Depends, HTTPException, Query
+import mimetypes
+from urllib.parse import urlsplit
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, text, desc, or_
+from sqlalchemy import select, func, text, or_
 from sqlalchemy.orm import selectinload
 from datetime import datetime, timezone
 from pydantic import BaseModel
 import logging
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.security import decode_token
 from app.api.endpoints.orders import get_current_member
 from app.models.ecommerce import Wishlist, ProductReview
+from app.models.inventory import Inventory
 from app.models.product import Product, Category
 from app.models.member import Member, MembershipStatus
 from app.models.order import Order, OrderItem, OrderType, PaymentMethod
 from app.models.user import User
 from app.schemas.member import MemberPublicProfile, CardOrderSummary, PurchasePeriodStats
+from app.services.stock_service import deduct_order_stock
 
 logger = logging.getLogger("pos_erp.ecommerce")
 
 router = APIRouter(prefix="/ecommerce", tags=["eCommerce"])
+
+
+async def _product_stock(db: AsyncSession, product_id) -> float:
+    try:
+        result = await db.execute(
+            select(func.coalesce(func.sum(Inventory.quantity), 0)).where(Inventory.product_id == product_id)
+        )
+        return float(result.scalar() or 0)
+    except Exception:
+        return 0.0
+
+
+def _public_image_url(request: Request, stored_url: str | None) -> str | None:
+    """Rewrite MinIO URLs (e.g. http://minio:9000/bucket/...) to the API media proxy
+    so browsers can actually load product images."""
+    if not stored_url:
+        return None
+    try:
+        parts = urlsplit(stored_url)
+        if not parts.scheme or not parts.netloc:
+            return stored_url
+        path = parts.path.lstrip("/")
+        if not path:
+            return stored_url
+        return f"{request.base_url}{settings.API_V1_STR}/ecommerce/media/{path}"
+    except Exception:
+        return stored_url
+
+
+@router.get("/media/{object_path:path}")
+async def get_media(object_path: str):
+    """Proxy a stored object (bucket/object) out of MinIO so the storefront can render images."""
+    from app.services.storage import _get_client
+    bucket, _, obj = object_path.partition("/")
+    if not bucket or not obj:
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        client = _get_client()
+        resp = client.get_object(bucket, obj)
+        data = resp.read()
+        resp.close()
+        resp.release_conn()
+        media_type = mimetypes.guess_type(obj)[0] or "application/octet-stream"
+        return Response(
+            content=data,
+            media_type=media_type,
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    except Exception:
+        raise HTTPException(status_code=404, detail="Not found")
 
 
 @router.get("/products", response_model_exclude_unset=True)
@@ -33,6 +88,7 @@ async def list_products(
     min_price: float = Query(None),
     max_price: float = Query(None),
     sort: str = Query("newest"),
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
 ):
     try:
@@ -51,6 +107,7 @@ async def list_products(
             query = query.where(Product.selling_price >= min_price)
         if max_price is not None:
             query = query.where(Product.selling_price <= max_price)
+        query = query.where(Product.is_active == True)
 
         # Count query
         total = 0
@@ -77,6 +134,18 @@ async def list_products(
         query = query.offset((page - 1) * size).limit(size)
         result = await db.execute(query)
         products = result.scalars().all()
+
+        # Aggregate available stock for the returned page
+        stock_map = {}
+        product_ids = [p.id for p in products]
+        if product_ids:
+            stock_rows = await db.execute(
+                select(Product.id, func.coalesce(func.sum(Inventory.quantity), 0))
+                .outerjoin(Inventory, Inventory.product_id == Product.id)
+                .where(Product.id.in_(product_ids))
+                .group_by(Product.id)
+            )
+            stock_map = {row[0]: float(row[1]) for row in stock_rows.all()}
 
         product_list = []
         for p in products:
@@ -108,10 +177,11 @@ async def list_products(
                 "wholesale_price": p.wholesale_price,
                 "purchase_price": p.purchase_price,
                 "is_active": p.is_active,
-                "image_url": p.image,
+                "image_url": _public_image_url(request, p.image),
                 "category_id": str(p.category_id) if p.category_id else None,
                 "average_rating": avg_rating,
                 "review_count": review_count,
+                "current_stock": stock_map.get(p.id, 0.0),
             })
 
         return {
@@ -130,13 +200,15 @@ async def list_products(
 async def suggest_products(
     q: str = Query(..., min_length=1, max_length=100),
     limit: int = Query(8, ge=1, le=20),
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
 ):
     try:
         result = await db.execute(
             text("""
                 SELECT id, name, selling_price, member_price, image,
-                       (SELECT COALESCE(AVG(rating), 0) FROM product_reviews WHERE product_id = p.id AND is_approved = TRUE) as avg_rating
+                       (SELECT COALESCE(AVG(rating), 0) FROM product_reviews WHERE product_id = p.id AND is_approved = TRUE) as avg_rating,
+                       (SELECT COALESCE(SUM(i.quantity), 0) FROM inventory i WHERE i.product_id = p.id) as current_stock
                 FROM products p
                 WHERE p.is_active = TRUE AND (p.name ILIKE :q OR p.sku ILIKE :q OR p.barcode ILIKE :q)
                 ORDER BY p.created_at DESC
@@ -151,8 +223,9 @@ async def suggest_products(
                 "name": r[1],
                 "selling_price": float(r[2]),
                 "member_price": float(r[3]) if r[3] else None,
-                "image_url": r[4],
+                "image_url": _public_image_url(request, r[4]),
                 "average_rating": round(float(r[5]), 1) if r[5] else 0,
+                "current_stock": float(r[6] or 0),
             }
             for r in rows
         ]
@@ -161,18 +234,22 @@ async def suggest_products(
 
 
 @router.get("/categories", response_model=list[dict])
-async def list_categories(db: AsyncSession = Depends(get_db)):
+async def list_categories(request: Request = None, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Category).order_by(Category.sort_order))
     categories = result.scalars().all()
-    return [{"id": str(c.id), "name": c.name, "slug": c.slug, "image_url": c.image} for c in categories]
+    return [{"id": str(c.id), "name": c.name, "slug": c.slug, "image_url": _public_image_url(request, c.image)} for c in categories]
 
 
 @router.get("/products/{product_id}")
-async def get_product(product_id: str, db: AsyncSession = Depends(get_db)):
+async def get_product(product_id: str, request: Request = None, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Product).where(Product.id == product_id).options(selectinload(Product.category)))
     product = result.scalar_one_or_none()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
+    stock_result = await db.execute(
+        select(func.coalesce(func.sum(Inventory.quantity), 0)).where(Inventory.product_id == product.id)
+    )
+    current_stock = float(stock_result.scalar() or 0)
     return {
         "id": str(product.id),
         "sku": product.sku,
@@ -184,15 +261,17 @@ async def get_product(product_id: str, db: AsyncSession = Depends(get_db)):
         "wholesale_price": product.wholesale_price,
         "purchase_price": product.purchase_price,
         "is_active": product.is_active,
-        "image_url": product.image,
+        "image_url": _public_image_url(request, product.image),
         "category_id": str(product.category_id) if product.category_id else None,
         "category_name": product.category.name if product.category else None,
+        "current_stock": current_stock,
     }
 
 
 @router.get("/wishlist")
 async def get_wishlist(
     member_id: str = Query(...),
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -215,7 +294,7 @@ async def get_wishlist(
             "product_name": r[2],
             "price": float(r[3]),
             "member_price": float(r[4]) if r[4] else None,
-            "image_url": r[5],
+            "image_url": _public_image_url(request, r[5]),
             "added_at": str(r[6]),
         }
         for r in rows
@@ -277,6 +356,7 @@ async def remove_from_wishlist(
 async def related_products(
     product_id: str,
     limit: int = Query(6, ge=1, le=20),
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
 ):
     product = await db.execute(select(Product).where(Product.id == product_id))
@@ -308,7 +388,7 @@ async def related_products(
                 "name": r[1],
                 "price": float(r[2]),
                 "member_price": float(r[3]) if r[3] else None,
-                "image_url": r[4],
+                "image_url": _public_image_url(request, r[4]),
                 "also_bought": r[5],
             }
             for r in rows
@@ -326,7 +406,7 @@ async def related_products(
                 "name": p.name,
                 "price": p.selling_price,
                 "member_price": p.member_price,
-                "image_url": p.image,
+                "image_url": _public_image_url(request, p.image),
                 "also_bought": 0,
             }
             for p in popular.scalars().all()
@@ -438,6 +518,7 @@ async def get_product_reviews(
 
 @router.get("/my/wishlist")
 async def my_wishlist(
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
     current_member: Member = Depends(get_current_member),
 ):
@@ -460,7 +541,7 @@ async def my_wishlist(
             "product_name": r[2],
             "price": float(r[3]),
             "member_price": float(r[4]) if r[4] else None,
-            "image_url": r[5],
+            "image_url": _public_image_url(request, r[5]),
             "added_at": str(r[6]),
         }
         for r in rows
@@ -616,6 +697,7 @@ async def back_in_stock_notify(
 @router.get("/member/{member_id}/recommendations")
 async def member_recommendations(
     member_id: str,
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -658,8 +740,9 @@ async def member_recommendations(
             "name": p.name,
             "selling_price": p.selling_price,
             "member_price": p.member_price,
-            "image_url": p.image,
+            "image_url": _public_image_url(request, p.image),
             "category": str(p.category_id) if p.category_id else None,
+            "current_stock": await _product_stock(db, p.id),
         }
         for p in products
     ]
@@ -672,6 +755,7 @@ class EcommerceOrderCreate(BaseModel):
     payment_method: str = "cash"
     delivery_method: str = "pickup"
     delivery_address: str | None = None
+    coupon_code: str | None = None
     notes: str | None = None
 
 
@@ -773,9 +857,32 @@ async def ecommerce_checkout(
             order.delivery_charge = 50 if subtotal < 500 else subtotal * 0.05
         order.total_amount = subtotal + order.delivery_charge
 
+    if data.coupon_code:
+        try:
+            from app.api.endpoints.promotions import validate_coupon_code
+            from app.models.coupon import Coupon
+            from uuid import UUID
+            coupon_result = await validate_coupon_code(data.coupon_code, order.total_amount, db)
+            if coupon_result:
+                order.coupon_id = UUID(coupon_result["coupon_id"])
+                order.coupon_code = coupon_result["code"]
+                order.coupon_discount = coupon_result["discount_amount"]
+                order.total_amount -= coupon_result["discount_amount"]
+                coup_r = await db.execute(select(Coupon).where(Coupon.id == UUID(coupon_result["coupon_id"])))
+                coup = coup_r.scalar_one_or_none()
+                if coup:
+                    coup.used_count += 1
+        except Exception:
+            pass
+
     db.add(order)
     await db.flush()
     await db.refresh(order)
+
+    try:
+        await deduct_order_stock(db, order, str(current_member.id) if current_member else None)
+    except Exception as exc:
+        logger.warning(f"Stock deduction failed: {exc}")
 
     try:
         from app.services.notification_service import send_notification

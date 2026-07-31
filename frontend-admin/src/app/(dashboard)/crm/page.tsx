@@ -9,9 +9,10 @@ import { toast } from 'sonner'
 import {
   MessageCircle, Users, Send, Calendar,
   Phone, Mail, Plus, Gift, AlertTriangle,
+  TrendingUp, Activity, PieChart, Target,
 } from 'lucide-react'
 
-type Tab = 'overview' | 'campaigns' | 'notifications' | 'birthdays' | 'renewals'
+type Tab = 'overview' | 'campaigns' | 'notifications' | 'birthdays' | 'renewals' | 'ltv' | 'churn' | 'segments'
 
 export default function CRMPage() {
   const queryClient = useQueryClient()
@@ -40,6 +41,24 @@ export default function CRMPage() {
     enabled: tab === 'birthdays',
   })
 
+  const { data: ltv } = useQuery({
+    queryKey: ['crm-ltv'],
+    queryFn: () => crmAPI.ltv().then((r) => r.data),
+    enabled: tab === 'ltv',
+  })
+
+  const { data: churnRisk } = useQuery({
+    queryKey: ['crm-churn'],
+    queryFn: () => crmAPI.churnRisk().then((r) => r.data),
+    enabled: tab === 'churn',
+  })
+
+  const { data: segmentsAdvanced } = useQuery({
+    queryKey: ['crm-segments-advanced'],
+    queryFn: () => crmAPI.segmentsAdvanced().then((r) => r.data),
+    enabled: tab === 'segments',
+  })
+
   const { data: renewals } = useQuery({
     queryKey: ['crm-renewals'],
     queryFn: () => crmAPI.renewals().then((r) => r.data),
@@ -50,6 +69,9 @@ export default function CRMPage() {
     { id: 'overview' as Tab, label: 'Overview', icon: Users },
     { id: 'campaigns' as Tab, label: 'Campaigns', icon: Send },
     { id: 'notifications' as Tab, label: 'Notifications', icon: MessageCircle },
+    { id: 'segments' as Tab, label: 'Segments', icon: PieChart },
+    { id: 'ltv' as Tab, label: 'LTV', icon: TrendingUp },
+    { id: 'churn' as Tab, label: 'Churn Risk', icon: Activity },
     { id: 'birthdays' as Tab, label: 'Birthdays', icon: Gift },
     { id: 'renewals' as Tab, label: 'Renewals', icon: AlertTriangle },
   ]
@@ -139,8 +161,166 @@ export default function CRMPage() {
             </Card>
           </div>
 
-          <CreateCampaignCard />
         </>
+      )}
+
+      {/* ─── LTV ──────────────────────────────── */}
+      {tab === 'ltv' && (
+        <Card>
+          <div className="p-4 border-b">
+            <h3 className="font-semibold text-gray-900 flex items-center gap-2"><TrendingUp className="w-5 h-5 text-blue-500" /> Member Lifetime Value</h3>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-gray-50">
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Member</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Membership #</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Total Purchases</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Orders</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Avg Order</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Contributions</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Points</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-600">Engagement</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Est. LTV</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-600">Tier</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ltv?.length === 0 ? (
+                  <tr><td colSpan={10} className="text-center py-8 text-gray-400">No data</td></tr>
+                ) : ltv?.map((m: any) => (
+                  <tr key={m.member_id} className="border-b hover:bg-gray-50">
+                    <td className="px-4 py-3 font-medium">{m.name}</td>
+                    <td className="px-4 py-3 font-mono text-xs">{m.membership_number}</td>
+                    <td className="px-4 py-3 text-right">{m.total_purchases.toLocaleString()}</td>
+                    <td className="px-4 py-3 text-right">{m.purchase_count}</td>
+                    <td className="px-4 py-3 text-right">{m.avg_order_value.toLocaleString()}</td>
+                    <td className="px-4 py-3 text-right">{m.total_contribution.toLocaleString()}</td>
+                    <td className="px-4 py-3 text-right">{m.loyalty_points}</td>
+                    <td className="px-4 py-3 text-center">
+                      <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
+                        m.engagement === 'high' ? 'bg-green-100 text-green-800' :
+                        m.engagement === 'medium' ? 'bg-yellow-100 text-yellow-800' :
+                        'bg-red-100 text-red-800'
+                      }`}>{m.engagement}</span>
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold">{m.estimated_ltv.toLocaleString()}</td>
+                    <td className="px-4 py-3 text-center">
+                      <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-bold ${
+                        m.tier === 'platinum' ? 'bg-purple-100 text-purple-800' :
+                        m.tier === 'gold' ? 'bg-yellow-100 text-yellow-800' :
+                        m.tier === 'silver' ? 'bg-gray-100 text-gray-700' :
+                        'bg-orange-100 text-orange-800'
+                      }`}>{m.tier}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* ─── Churn Risk ────────────────────────── */}
+      {tab === 'churn' && (
+        <Card>
+          <div className="p-4 border-b">
+            <h3 className="font-semibold text-gray-900 flex items-center gap-2"><Activity className="w-5 h-5 text-red-500" /> Churn Risk Analysis</h3>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-gray-50">
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Member</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Membership #</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Total Spent</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Orders</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Recent 90d</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Recent Spend</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Last Order</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Obligation</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-600">Risk Score</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-600">Level</th>
+                </tr>
+              </thead>
+              <tbody>
+                {churnRisk?.length === 0 ? (
+                  <tr><td colSpan={10} className="text-center py-8 text-gray-400">No data</td></tr>
+                ) : churnRisk?.map((m: any) => (
+                  <tr key={m.member_id} className={`border-b hover:bg-gray-50 ${
+                    m.risk_level === 'critical' ? 'bg-red-50' :
+                    m.risk_level === 'high' ? 'bg-orange-50' : ''
+                  }`}>
+                    <td className="px-4 py-3 font-medium">{m.name}</td>
+                    <td className="px-4 py-3 font-mono text-xs">{m.membership_number}</td>
+                    <td className="px-4 py-3 text-right">{m.total_purchases.toLocaleString()}</td>
+                    <td className="px-4 py-3 text-right">{m.purchase_count}</td>
+                    <td className="px-4 py-3 text-right">{m.recent_orders_90d}</td>
+                    <td className="px-4 py-3 text-right">{m.recent_spend_90d.toLocaleString()}</td>
+                    <td className="px-4 py-3 text-xs">{m.last_order_date ? m.last_order_date.slice(0, 10) : 'Never'}</td>
+                    <td className="px-4 py-3 text-xs capitalize">{m.last_month_obligation || '-'}</td>
+                    <td className="px-4 py-3 text-center font-bold">
+                      <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-bold ${
+                        m.risk_score >= 0.7 ? 'bg-red-100 text-red-800' :
+                        m.risk_score >= 0.4 ? 'bg-orange-100 text-orange-800' :
+                        'bg-yellow-100 text-yellow-800'
+                      }`}>{(m.risk_score * 100).toFixed(0)}%</span>
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
+                        m.risk_level === 'critical' ? 'bg-red-100 text-red-800' :
+                        m.risk_level === 'high' ? 'bg-orange-100 text-orange-800' :
+                        m.risk_level === 'medium' ? 'bg-yellow-100 text-yellow-800' :
+                        'bg-green-100 text-green-800'
+                      }`}>{m.risk_level}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* ─── RFM Segments ─────────────────────── */}
+      {tab === 'segments' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {segmentsAdvanced && Object.entries(segmentsAdvanced).map(([key, segment]: any) => (
+            <Card key={key} className="p-4">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className={`font-semibold capitalize ${
+                  key === 'champions' ? 'text-green-700' :
+                  key === 'at_risk' ? 'text-red-700' :
+                  key === 'lost' ? 'text-gray-500' :
+                  key === 'new' ? 'text-blue-700' :
+                  'text-gray-900'
+                }`}>{key} ({segment.count})</h3>
+                <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                  key === 'champions' ? 'bg-green-100 text-green-800' :
+                  key === 'at_risk' ? 'bg-red-100 text-red-800' :
+                  key === 'lost' ? 'bg-gray-100 text-gray-600' :
+                  key === 'new' ? 'bg-blue-100 text-blue-800' :
+                  'bg-yellow-100 text-yellow-800'
+                }`}>{segment.count} members</span>
+              </div>
+              <div className="space-y-1.5">
+                {segment.members?.slice(0, key === 'champions' ? 8 : 5).map((m: any) => (
+                  <div key={m.member_id} className="flex items-center justify-between text-xs py-1 border-b last:border-0">
+                    <span className="font-medium truncate max-w-[160px]">{m.name}</span>
+                    <div className="flex gap-2 text-gray-400">
+                      {m.purchase_count && <span>{m.purchase_count} ord</span>}
+                      {m.monetary && <span>৳{m.monetary.toLocaleString()}</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {segment.count > (key === 'champions' ? 8 : 5) && (
+                <p className="text-xs text-gray-400 mt-2">+{segment.count - (key === 'champions' ? 8 : 5)} more</p>
+              )}
+            </Card>
+          ))}
+        </div>
       )}
 
       {tab === 'campaigns' && (

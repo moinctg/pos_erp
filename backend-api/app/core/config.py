@@ -1,3 +1,4 @@
+import logging
 from pydantic_settings import BaseSettings
 from typing import Optional
 
@@ -7,9 +8,9 @@ class Settings(BaseSettings):
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api/v1"
 
-    DATABASE_URL: str = "postgresql+asyncpg://user:password@localhost:5432/pos_erp"
+    DATABASE_URL: Optional[str] = None
     REDIS_URL: str = "redis://localhost:6379/0"
-    SECRET_KEY: str = "change-this-in-production-use-a-strong-random-key"
+    SECRET_KEY: Optional[str] = None
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
@@ -56,6 +57,17 @@ class Settings(BaseSettings):
 
     MFA_ISSUER_NAME: str = "POS ERP"
 
+    # Data Backup
+    BACKUP_ENABLED: bool = True
+    BACKUP_PATH: str = "backups"
+    BACKUP_INTERVAL_HOURS: int = 6
+    BACKUP_ON_MUTATION: bool = True
+    BACKUP_MUTATION_DEBOUNCE_MINUTES: int = 30
+    BACKUP_RETENTION_DAYS: int = 30
+    BACKUP_AUTO_CLEANUP: bool = True
+    BACKUP_CLEANUP_INTERVAL_HOURS: int = 24
+    BACKUP_VERIFY_PG_TOOLS: bool = True
+
     # SSL COMMERZ
     SSLCOMMERZ_STORE_ID: Optional[str] = None
     SSLCOMMERZ_STORE_PASSWORD: Optional[str] = None
@@ -99,6 +111,15 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         case_sensitive = True
+
+    def model_post_init(self, __context):
+        logger = logging.getLogger("pos_erp.config")
+        if not self.SECRET_KEY:
+            logger.warning("SECRET_KEY is not set! Using insecure fallback. Set SECRET_KEY in .env for production.")
+            self.SECRET_KEY = "development-insecure-key-change-in-production"
+        if not self.DATABASE_URL:
+            logger.warning("DATABASE_URL is not set! Using default. Set DATABASE_URL in .env for production.")
+            self.DATABASE_URL = "postgresql+asyncpg://postgres:postgres@localhost:5432/pos_erp"
 
 
 settings = Settings()

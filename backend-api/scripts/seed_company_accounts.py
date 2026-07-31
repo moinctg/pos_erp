@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 from sqlalchemy import select, func
 
-from app.core.database import async_session_factory
+from app.core.database import async_session
 from app.models.company import Company
 from app.models.accounting import Account, AccountType
 
@@ -52,7 +52,7 @@ COMPANY = {
 
 
 async def main():
-    async with async_session_factory() as db:
+    async with async_session() as db:
         created = []
 
         existing_company = await db.execute(select(Company).where(Company.code == COMPANY["code"]))

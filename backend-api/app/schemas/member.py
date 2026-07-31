@@ -67,6 +67,23 @@ class MemberCreate(BaseModel):
     division: Optional[str] = None
     district: Optional[str] = None
     upazila: Optional[str] = None
+    postal_code: Optional[str] = None
+    alt_phone: Optional[str] = None
+    marital_status: Optional[str] = None
+    blood_group: Optional[str] = None
+    employer_name: Optional[str] = None
+    monthly_income: Optional[float] = None
+    bank_name: Optional[str] = None
+    bank_account_name: Optional[str] = None
+    bank_account_number: Optional[str] = None
+    bkash_number: Optional[str] = None
+    nagad_number: Optional[str] = None
+    nominee_name: Optional[str] = None
+    nominee_phone: Optional[str] = None
+    nominee_relation: Optional[str] = None
+    nominee_nid: Optional[str] = None
+    profile_image: Optional[str] = None
+    referral_code: Optional[str] = None
     credit_limit: Optional[float] = 0.0
     monthly_contribution: Optional[float] = 0.0
 
@@ -78,6 +95,25 @@ class MemberUpdate(BaseModel):
     present_address: Optional[str] = None
     permanent_address: Optional[str] = None
     occupation: Optional[str] = None
+    division: Optional[str] = None
+    district: Optional[str] = None
+    upazila: Optional[str] = None
+    postal_code: Optional[str] = None
+    alt_phone: Optional[str] = None
+    marital_status: Optional[str] = None
+    blood_group: Optional[str] = None
+    employer_name: Optional[str] = None
+    monthly_income: Optional[float] = None
+    bank_name: Optional[str] = None
+    bank_account_name: Optional[str] = None
+    bank_account_number: Optional[str] = None
+    bkash_number: Optional[str] = None
+    nagad_number: Optional[str] = None
+    nominee_name: Optional[str] = None
+    nominee_phone: Optional[str] = None
+    nominee_relation: Optional[str] = None
+    nominee_nid: Optional[str] = None
+    profile_image: Optional[str] = None
     credit_limit: Optional[float] = None
     monthly_contribution: Optional[float] = None
 
@@ -98,6 +134,24 @@ class MemberResponse(BaseModel):
     division: Optional[str]
     district: Optional[str]
     upazila: Optional[str]
+    postal_code: Optional[str]
+    alt_phone: Optional[str]
+    marital_status: Optional[str]
+    blood_group: Optional[str]
+    employer_name: Optional[str]
+    monthly_income: Optional[float]
+    bank_name: Optional[str]
+    bank_account_name: Optional[str]
+    bank_account_number: Optional[str]
+    bkash_number: Optional[str]
+    nagad_number: Optional[str]
+    nominee_name: Optional[str]
+    nominee_phone: Optional[str]
+    nominee_relation: Optional[str]
+    nominee_nid: Optional[str]
+    profile_image: Optional[str]
+    referral_code: Optional[str]
+    auto_renewal_enabled: bool = False
     status: str
     credit_limit: float
     monthly_contribution: float
@@ -176,6 +230,46 @@ class MemberPublicProfile(BaseModel):
     recent_orders: list[CardOrderSummary] = []
 
     model_config = {"from_attributes": True}
+
+
+class MemberDashboardResponse(BaseModel):
+    profile: MemberResponse
+    card: Optional[MemberCardResponse] = None
+    lifetime: PurchasePeriodStats = PurchasePeriodStats()
+    this_week: PurchasePeriodStats = PurchasePeriodStats()
+    this_month: PurchasePeriodStats = PurchasePeriodStats()
+    this_year: PurchasePeriodStats = PurchasePeriodStats()
+    recent_orders: list[CardOrderSummary] = []
+    points_logs: list = []
+    contributions: list[MemberContributionResponse] = []
+    credit_limit: float = 0
+    credit_balance: float = 0
+    credit_used_pct: float = 0
+    loyalty_points: int = 0
+    total_purchases: float = 0
+    purchase_count: int = 0
+    auto_renewal_enabled: bool = False
+    referral_code: Optional[str] = None
+    referred_count: int = 0
+    monthly_obligation_met: Optional[bool] = None
+    tier: str = "bronze"
+
+    model_config = {"from_attributes": True}
+
+
+class ReferredMemberResponse(BaseModel):
+    id: UUID
+    full_name: str
+    phone: str
+    status: str
+    join_date: datetime
+    total_purchases: float
+
+    model_config = {"from_attributes": True}
+
+
+class AutoRenewalToggle(BaseModel):
+    enabled: bool
 
 
 class MemberListResponse(BaseModel):

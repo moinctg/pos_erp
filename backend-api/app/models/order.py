@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone
 from sqlalchemy import Column, String, Boolean, DateTime, Date, Float, Integer, Text, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
@@ -72,8 +72,19 @@ class Order(Base):
     change_amount = Column(Float, default=0.0)
 
     pos_session_id = Column(UUID(as_uuid=True), ForeignKey("pos_sessions.id"), nullable=True)
+    coupon_id = Column(UUID(as_uuid=True), ForeignKey("coupons.id"), nullable=True)
+    coupon_code = Column(String(50), nullable=True)
+    coupon_discount = Column(Float, default=0.0)
+    promotion_id = Column(UUID(as_uuid=True), ForeignKey("promotions.id"), nullable=True)
+    promotion_discount = Column(Float, default=0.0)
+
     created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     delivery_boy_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+
+    delivery_zone_id = Column(UUID(as_uuid=True), ForeignKey("delivery_zones.id"), nullable=True)
+    recipient_name = Column(String(255), nullable=True)
+    delivery_notes = Column(Text, nullable=True)
+    pod_data = Column(Text, nullable=True)
 
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

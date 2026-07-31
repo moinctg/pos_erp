@@ -1,11 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_, text
-from uuid import uuid4
 import random, string
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_permission
+from app.core.deps import require_permission
 from app.models.vendor import Vendor
 from app.models.user import User
 from app.schemas.vendor import VendorCreate, VendorUpdate, VendorResponse, VendorListResponse

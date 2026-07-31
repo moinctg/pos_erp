@@ -2,8 +2,7 @@ import json
 import logging
 import random
 import string
-from datetime import datetime, timezone
-from uuid import uuid4
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from fastapi.responses import RedirectResponse, HTMLResponse
@@ -55,9 +54,8 @@ async def initiate_payment(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    if order.payment_status == PaymentStatus.PAID:
-        raise HTTPException(status_code=400, detail="Order already paid")
-
+    # POS orders are created as paid; for gateway testing we still allow a
+    # PaymentTransaction to be recorded against the order (e.g. simulate).
     gateway = PaymentGateway(data.gateway)
     trx_id = generate_trx_id()
 
@@ -141,9 +139,8 @@ async def initiate_bangla_qr_payment(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    if order.payment_status == PaymentStatus.PAID:
-        raise HTTPException(status_code=400, detail="Order already paid")
-
+    # POS orders are created as paid; for gateway testing we still allow a
+    # PaymentTransaction to be recorded against the order (e.g. simulate).
     trx_id = generate_trx_id()
 
     transaction = PaymentTransaction(
@@ -437,9 +434,6 @@ async def fake_simulate_payment(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    if order.payment_status == PaymentStatus.PAID:
-        raise HTTPException(status_code=400, detail="Order already paid")
-
     gateway_map = {
         "ssl_commerz": PaymentGateway.SSL_COMMERZ,
         "bkash": PaymentGateway.BKASH,
@@ -450,6 +444,26 @@ async def fake_simulate_payment(
     gateway = gateway_map.get(data.gateway)
     if not gateway:
         raise HTTPException(status_code=400, detail=f"Invalid gateway: {data.gateway}")
+
+    # For testing: allow re-simulation. If a success transaction already exists,
+    # just return it as SUCCESS instead of erroring on already-paid orders.
+    existing = await db.execute(
+        select(PaymentTransaction).where(
+            PaymentTransaction.order_id == order.id,
+            PaymentTransaction.gateway == gateway,
+            PaymentTransaction.status == TransactionStatus.SUCCESS,
+        ).limit(1)
+    )
+    existing_trx = existing.scalar_one_or_none()
+    if existing_trx:
+        return {
+            "status": "SUCCESS",
+            "transaction_id": existing_trx.transaction_id,
+            "order_id": str(order.id),
+            "amount": order.total_amount,
+            "gateway": data.gateway,
+            "note": "Already paid (existing success transaction)",
+        }
 
     trx_id = generate_trx_id()
 

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import api from '@/lib/api'
 import { toast } from 'sonner'
-import { ArrowLeft, User, Phone, Fingerprint, MapPin, Calendar, DollarSign, Copy, CheckCircle2 } from 'lucide-react'
+import { ArrowLeft, User, Phone, Fingerprint, MapPin, Calendar, DollarSign, Copy, CheckCircle2, Users } from 'lucide-react'
 
 export default function RegisterPage() {
   const [form, setForm] = useState({
@@ -12,7 +12,7 @@ export default function RegisterPage() {
     date_of_birth: '', gender: '', occupation: '',
     present_address: '', permanent_address: '',
     division: '', district: '', upazila: '',
-    monthly_contribution: '',
+    monthly_contribution: '', referral_code: '',
   })
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState(false)
@@ -22,10 +22,10 @@ export default function RegisterPage() {
     e.preventDefault()
     setLoading(true)
     try {
-      const res = await api.post('/members/register', {
-        ...form,
-        monthly_contribution: parseFloat(form.monthly_contribution) || 0,
-      })
+      const payload: any = { ...form }
+      payload.monthly_contribution = parseFloat(form.monthly_contribution) || 0
+      if (!form.referral_code) delete payload.referral_code
+      const res = await api.post('/members/register', payload)
       setData(res.data)
       setDone(true)
       toast.success('Registration submitted for approval')
@@ -143,6 +143,16 @@ export default function RegisterPage() {
               <label className="block text-sm font-medium text-gray-700 mb-1">Permanent Address</label>
               <textarea value={form.permanent_address} onChange={e => setForm({...form, permanent_address: e.target.value})}
                 className="w-full px-3 py-2.5 border rounded-xl text-sm outline-none" rows={2} />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-sm font-medium text-gray-700 mb-1">Referral Code (optional)</label>
+              <div className="flex items-center gap-2">
+                <input type="text" value={form.referral_code} onChange={e => setForm({...form, referral_code: e.target.value})}
+                  placeholder="Enter referral code from a friend"
+                  className="flex-1 px-3 py-2.5 border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-500" />
+                <Users className="w-5 h-5 text-gray-300" />
+              </div>
+              <p className="text-xs text-gray-400 mt-1">If you were referred by an existing member, enter their code</p>
             </div>
             <button type="submit" disabled={loading}
               className="md:col-span-2 py-3 bg-primary-600 text-white rounded-xl font-medium hover:bg-primary-700 transition disabled:opacity-50">

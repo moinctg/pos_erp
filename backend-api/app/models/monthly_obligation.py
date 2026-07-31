@@ -1,6 +1,6 @@
-import uuid
+﻿import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Float, DateTime, Boolean, Enum as SAEnum, ForeignKey, Integer, Date
+from sqlalchemy import Column, String, Float, DateTime, Enum as SAEnum, ForeignKey, Integer
 from sqlalchemy.dialects.postgresql import UUID
 import enum
 
@@ -23,7 +23,7 @@ class MonthlyObligation(Base):
     month = Column(Integer, nullable=False)
     min_purchase_amount = Column(Float, default=100.0)
     actual_purchase_amount = Column(Float, default=0.0)
-    status = Column(SAEnum(ObligationStatus), default=ObligationStatus.PENDING)
+    status = Column(SAEnum(ObligationStatus, values_callable=lambda x: [e.value for e in x]), default=ObligationStatus.PENDING)
     order_id = Column(UUID(as_uuid=True), ForeignKey("orders.id"), nullable=True)
     notes = Column(String(255), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

@@ -18,7 +18,6 @@ from app.services.ai_client import (
     get_inventory_alerts,
     get_supplier_recommendations,
     get_top_forecasts,
-    get_seasonal_trends,
 )
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])

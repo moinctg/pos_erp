@@ -7,14 +7,13 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
-from uuid import uuid4
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_permission
+from app.core.deps import require_permission
 from app.core.security import create_access_token, decode_token
 from app.core.audit import log_audit
-from app.models.member import Member, MemberFamily, MemberContribution, MemberCard, MembershipStatus
+from app.models.member import Member, MemberFamily, MemberContribution, MemberCard, MembershipStatus, MemberPointsLog, MemberCreditLog
 from app.models.document import Document, DocumentType, DocumentStatus
 from app.models.user import User
 from app.models.audit_log import AuditAction
@@ -22,7 +21,8 @@ from app.schemas.member import (
     MemberCreate, MemberUpdate, MemberResponse, MemberListResponse,
     MemberFamilyCreate, MemberFamilyResponse,
     MemberContributionCreate, MemberContributionResponse,
-    MemberCardResponse, MemberCardData, CardOrderSummary, PurchasePeriodStats
+    MemberCardData, CardOrderSummary, PurchasePeriodStats,
+    MemberDashboardResponse, ReferredMemberResponse, AutoRenewalToggle,
 )
 from app.models.order import Order
 from app.schemas.document import DocumentResponse, KYCVerificationRequest
@@ -209,6 +209,7 @@ async def create_member(
         status=MembershipStatus.PENDING,
     )
     db.add(member)
+    await db.flush()
 
     card = MemberCard(
         member_id=member.id,
@@ -268,7 +269,11 @@ async def approve_member(
 
     await db.flush()
     await db.refresh(member)
-    return member
+    result = await db.execute(
+        select(Member).options(selectinload(Member.family_members), selectinload(Member.member_card))
+        .where(Member.id == member.id)
+    )
+    return result.scalar_one()
 
 
 @router.post("/{member_id}/family", response_model=MemberFamilyResponse, status_code=201)
@@ -336,6 +341,7 @@ class MemberRegisterRequest(BaseModel):
     district: str | None = None
     upazila: str | None = None
     monthly_contribution: float = 0.0
+    referral_code: str | None = None
 
 
 class MemberLoginRequest(BaseModel):
@@ -363,6 +369,14 @@ async def register_member(
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Phone or NID already registered")
 
+    # Handle referral code
+    referrer = None
+    if data.referral_code:
+        ref_result = await db.execute(
+            select(Member).where(Member.referral_code == data.referral_code)
+        )
+        referrer = ref_result.scalar_one_or_none()
+
     member = Member(
         member_id=f"MEM{''.join(random.choices(string.digits, k=6))}",
         membership_number=f"MS{''.join(random.choices(string.digits, k=8))}",
@@ -380,10 +394,15 @@ async def register_member(
         upazila=data.upazila,
         monthly_contribution=data.monthly_contribution,
         status=MembershipStatus.PENDING,
+        referral_by=referrer.id if referrer else None,
     )
     db.add(member)
     await db.flush()
     await db.refresh(member)
+
+    if referrer:
+        referrer.referred_count = (referrer.referred_count or 0) + 1
+        await db.flush()
 
     member_card = MemberCard(
         member_id=member.id,
@@ -555,6 +574,238 @@ async def update_my_profile(
     return current_member
 
 
+@router.get("/me/dashboard", response_model=MemberDashboardResponse)
+async def get_my_dashboard(
+    db: AsyncSession = Depends(get_db),
+    current_member: Member = Depends(get_current_member),
+):
+    from datetime import timedelta
+    from sqlalchemy import func as sa_func
+    from app.models.monthly_obligation import MonthlyObligation, ObligationStatus
+
+    now = datetime.now(timezone.utc)
+    week_start = now - timedelta(days=now.weekday())
+    month_start = now.replace(day=1)
+    year_start = now.replace(month=1, day=1)
+
+    async def period_stats(start_date):
+        q = select(
+            sa_func.count(Order.id),
+            sa_func.coalesce(sa_func.sum(Order.total_amount), 0),
+        ).where(
+            Order.member_id == current_member.id,
+            Order.status.in_(["completed", "delivered"]),
+            Order.created_at >= start_date,
+        )
+        r = await db.execute(q)
+        row = r.one()
+        return PurchasePeriodStats(total_count=row[0], total_amount=float(row[1]))
+
+    lifetime_q = select(
+        sa_func.count(Order.id),
+        sa_func.coalesce(sa_func.sum(Order.total_amount), 0),
+    ).where(
+        Order.member_id == current_member.id,
+        Order.status.in_(["completed", "delivered"]),
+    )
+    r = await db.execute(lifetime_q)
+    row = r.one()
+    lifetime = PurchasePeriodStats(total_count=row[0], total_amount=float(row[1]))
+
+    this_week, this_month, this_year = await asyncio.gather(
+        period_stats(week_start),
+        period_stats(month_start),
+        period_stats(year_start),
+    )
+
+    orders_result = await db.execute(
+        select(Order)
+        .where(Order.member_id == current_member.id)
+        .order_by(Order.created_at.desc())
+        .limit(5)
+    )
+    recent = [
+        CardOrderSummary(
+            id=str(o.id), order_number=o.order_number,
+            total_amount=o.total_amount, created_at=o.created_at, status=o.status.value,
+        )
+        for o in orders_result.scalars().all()
+    ]
+
+    points_logs_result = await db.execute(
+        select(MemberPointsLog)
+        .where(MemberPointsLog.member_id == current_member.id)
+        .order_by(MemberPointsLog.created_at.desc())
+        .limit(10)
+    )
+    points_logs = [
+        {"id": str(l.id), "points": l.points, "type": l.type, "reason": l.reason, "created_at": str(l.created_at)}
+        for l in points_logs_result.scalars().all()
+    ]
+
+    contributions_result = await db.execute(
+        select(MemberContribution)
+        .where(MemberContribution.member_id == current_member.id)
+        .order_by(MemberContribution.paid_at.desc())
+        .limit(10)
+    )
+    contributions = contributions_result.scalars().all()
+
+    # Check monthly obligation for current month
+    obligation_met = None
+    try:
+        curr_month = now.month
+        curr_year = now.year
+        ob_q = select(MonthlyObligation).where(
+            MonthlyObligation.member_id == current_member.id,
+            MonthlyObligation.month == curr_month,
+            MonthlyObligation.year == curr_year,
+        )
+        ob_r = await db.execute(ob_q)
+        ob = ob_r.scalar_one_or_none()
+        if ob:
+            obligation_met = ob.status == ObligationStatus.MET
+    except Exception:
+        pass
+
+    total_purchases = current_member.total_purchases or 0
+    tier = "platinum" if total_purchases >= 500000 \
+        else "gold" if total_purchases >= 200000 \
+        else "silver" if total_purchases >= 50000 \
+        else "bronze"
+
+    credit_used_pct = 0
+    if current_member.credit_limit and current_member.credit_limit > 0:
+        credit_used_pct = round((current_member.credit_balance or 0) / current_member.credit_limit * 100, 1)
+
+    return MemberDashboardResponse(
+        profile=current_member,
+        card=current_member.member_card,
+        lifetime=lifetime,
+        this_week=this_week,
+        this_month=this_month,
+        this_year=this_year,
+        recent_orders=recent,
+        points_logs=points_logs,
+        contributions=contributions,
+        credit_limit=current_member.credit_limit or 0,
+        credit_balance=current_member.credit_balance or 0,
+        credit_used_pct=credit_used_pct,
+        loyalty_points=current_member.loyalty_points or 0,
+        total_purchases=total_purchases,
+        purchase_count=current_member.purchase_count or 0,
+        auto_renewal_enabled=current_member.auto_renewal_enabled or False,
+        referral_code=current_member.referral_code,
+        referred_count=current_member.referred_count or 0,
+        monthly_obligation_met=obligation_met,
+        tier=tier,
+    )
+
+
+@router.get("/me/referral-code")
+async def get_referral_code(
+    db: AsyncSession = Depends(get_db),
+    current_member: Member = Depends(get_current_member),
+):
+    if not current_member.referral_code:
+        code = current_member.full_name[:3].upper() + "".join(random.choices(string.digits + string.ascii_uppercase, k=5))
+        # Ensure uniqueness
+        while True:
+            existing = await db.execute(select(Member).where(Member.referral_code == code))
+            if not existing.scalar_one_or_none():
+                break
+            code = current_member.full_name[:3].upper() + "".join(random.choices(string.digits + string.ascii_uppercase, k=5))
+        current_member.referral_code = code
+        await db.flush()
+    return {"referral_code": current_member.referral_code}
+
+
+@router.get("/me/referrals", response_model=list[ReferredMemberResponse])
+async def get_referrals(
+    db: AsyncSession = Depends(get_db),
+    current_member: Member = Depends(get_current_member),
+):
+    result = await db.execute(
+        select(Member)
+        .where(Member.referral_by == current_member.id)
+        .order_by(Member.created_at.desc())
+    )
+    return [
+        ReferredMemberResponse(
+            id=m.id,
+            full_name=m.full_name,
+            phone=m.phone,
+            status=m.status.value,
+            join_date=m.join_date,
+            total_purchases=m.total_purchases or 0,
+        )
+        for m in result.scalars().all()
+    ]
+
+
+@router.put("/me/auto-renewal")
+async def toggle_auto_renewal(
+    data: AutoRenewalToggle,
+    db: AsyncSession = Depends(get_db),
+    current_member: Member = Depends(get_current_member),
+):
+    current_member.auto_renewal_enabled = data.enabled
+    await db.flush()
+    return {"auto_renewal_enabled": current_member.auto_renewal_enabled}
+
+
+@router.post("/auto-renew")
+async def process_auto_renewals(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("member:write")),
+):
+    from app.models.monthly_obligation import MonthlyObligation, ObligationStatus
+
+    result = await db.execute(
+        select(Member).where(
+            Member.auto_renewal_enabled == True,
+            Member.status == MembershipStatus.ACTIVE,
+        )
+    )
+    members = result.scalars().all()
+    now = datetime.now(timezone.utc)
+    renewed = 0
+    suspended = 0
+
+    for member in members:
+        ob_q = select(MonthlyObligation).where(
+            MonthlyObligation.member_id == member.id,
+            MonthlyObligation.month == now.month,
+            MonthlyObligation.year == now.year,
+        )
+        ob_r = await db.execute(ob_q)
+        ob = ob_r.scalar_one_or_none()
+
+        if ob and ob.status == ObligationStatus.MET:
+            renewed += 1
+        else:
+            # Check last 3 months
+            missed = 0
+            for i in range(1, 4):
+                m = (now.month - i) % 12 or 12
+                y = now.year - (1 if now.month - i <= 0 else 0)
+                q = select(MonthlyObligation).where(
+                    MonthlyObligation.member_id == member.id,
+                    MonthlyObligation.month == m,
+                    MonthlyObligation.year == y,
+                )
+                r = await db.execute(q)
+                o = r.scalar_one_or_none()
+                if not o or o.status != ObligationStatus.MET:
+                    missed += 1
+            if missed >= 3:
+                member.status = MembershipStatus.SUSPENDED
+                suspended += 1
+
+    await db.flush()
+    return {"processed": len(members), "renewed": renewed, "suspended": suspended}
+
+
 @router.get("/me/contributions", response_model=list[MemberContributionResponse])
 async def get_my_contributions(
     db: AsyncSession = Depends(get_db),
@@ -567,3 +818,121 @@ async def get_my_contributions(
         .limit(20)
     )
     return result.scalars().all()
+
+
+@router.post("/{member_id}/points")
+async def add_member_points(
+    member_id: str,
+    points: int = Query(..., description="Points to add (positive) or remove (negative)"),
+    type: str = Query("adjustment", description="Type: bonus, purchase, redemption, adjustment, manual"),
+    reason: str = Query("Manual adjustment"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("member:write")),
+):
+    result = await db.execute(select(Member).where(Member.id == member_id))
+    member = result.scalar_one_or_none()
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    new_balance = member.loyalty_points + points
+    if new_balance < 0:
+        raise HTTPException(status_code=400, detail="Insufficient points")
+
+    member.loyalty_points = new_balance
+
+    log = MemberPointsLog(
+        member_id=member.id,
+        points=points,
+        type=type,
+        reason=reason,
+        created_by=current_user.id,
+    )
+    db.add(log)
+    await db.flush()
+
+    await log_audit(db, AuditAction.UPDATE, "member_points", resource_id=member_id,
+                    details={"points": points, "new_balance": new_balance, "reason": reason},
+                    user_id=str(current_user.id), username=current_user.username)
+
+    return {"message": f"Points {'added' if points > 0 else 'removed'} successfully", "new_balance": new_balance}
+
+
+@router.get("/{member_id}/points/logs")
+async def get_member_points_logs(
+    member_id: str,
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("member:read")),
+):
+    result = await db.execute(select(Member).where(Member.id == member_id))
+    if not result.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    query = select(MemberPointsLog).where(MemberPointsLog.member_id == member_id).order_by(MemberPointsLog.created_at.desc())
+    total_q = select(func.count(MemberPointsLog.id)).where(MemberPointsLog.member_id == member_id)
+    total = (await db.execute(total_q)).scalar() or 0
+    items = (await db.execute(query.offset((page - 1) * size).limit(size))).scalars().all()
+    return {
+        "items": [{"id": str(l.id), "points": l.points, "type": l.type, "reason": l.reason, "created_by": str(l.created_by) if l.created_by else None, "created_at": str(l.created_at)} for l in items],
+        "total": total, "page": page, "size": size,
+    }
+
+
+@router.put("/{member_id}/credit")
+async def update_member_credit(
+    member_id: str,
+    credit_limit: float = Query(None, description="New credit limit"),
+    reason: str = Query("Manual adjustment"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("member:write")),
+):
+    result = await db.execute(select(Member).where(Member.id == member_id))
+    member = result.scalar_one_or_none()
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    old_limit = member.credit_limit
+
+    if credit_limit is not None:
+        member.credit_limit = credit_limit
+
+    log = MemberCreditLog(
+        member_id=member.id,
+        previous_limit=old_limit,
+        new_limit=member.credit_limit,
+        previous_balance=member.credit_balance,
+        new_balance=member.credit_balance,
+        reason=reason,
+        created_by=current_user.id,
+    )
+    db.add(log)
+    await db.flush()
+
+    await log_audit(db, AuditAction.UPDATE, "member_credit", resource_id=member_id,
+                    details={"old_limit": old_limit, "new_limit": member.credit_limit, "reason": reason},
+                    user_id=str(current_user.id), username=current_user.username)
+
+    return {"message": "Credit limit updated", "previous_limit": old_limit, "new_limit": member.credit_limit}
+
+
+@router.get("/{member_id}/credit/logs")
+async def get_member_credit_logs(
+    member_id: str,
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("member:read")),
+):
+    result = await db.execute(select(Member).where(Member.id == member_id))
+    if not result.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    query = select(MemberCreditLog).where(MemberCreditLog.member_id == member_id).order_by(MemberCreditLog.created_at.desc())
+    total_q = select(func.count(MemberCreditLog.id)).where(MemberCreditLog.member_id == member_id)
+    total = (await db.execute(total_q)).scalar() or 0
+    items = (await db.execute(query.offset((page - 1) * size).limit(size))).scalars().all()
+    return {
+        "items": [{"id": str(l.id), "previous_limit": l.previous_limit, "new_limit": l.new_limit, "reason": l.reason, "created_at": str(l.created_at)} for l in items],
+        "total": total, "page": page, "size": size,
+    }

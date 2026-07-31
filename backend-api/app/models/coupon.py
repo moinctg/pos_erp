@@ -1,6 +1,6 @@
-import uuid
+﻿import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Float, DateTime, Boolean, Enum as SAEnum, ForeignKey, Integer, Date
+from sqlalchemy import Column, String, Float, DateTime, Boolean, Enum as SAEnum, Integer
 from sqlalchemy.dialects.postgresql import UUID
 import enum
 
@@ -17,7 +17,7 @@ class Coupon(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     code = Column(String(50), unique=True, nullable=False, index=True)
-    discount_type = Column(SAEnum(DiscountType), nullable=False)
+    discount_type = Column(SAEnum(DiscountType, values_callable=lambda x: [e.value for e in x]), nullable=False)
     discount_value = Column(Float, nullable=False)
     min_purchase_amount = Column(Float, default=0)
     max_discount_amount = Column(Float, nullable=True)

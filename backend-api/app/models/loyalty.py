@@ -1,6 +1,6 @@
-import uuid
+﻿import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, DateTime, Float, Integer, String, Text, Enum as SAEnum
+from sqlalchemy import Column, DateTime, Integer, String, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy import ForeignKey
 import enum
@@ -20,7 +20,7 @@ class LoyaltyTransaction(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=False)
     order_id = Column(UUID(as_uuid=True), ForeignKey("orders.id"), nullable=True)
-    type = Column(SAEnum(LoyaltyType), nullable=False)
+    type = Column(SAEnum(LoyaltyType, values_callable=lambda x: [e.value for e in x]), nullable=False)
     points = Column(Integer, nullable=False)
     description = Column(String(255), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

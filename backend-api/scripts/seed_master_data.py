@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 from sqlalchemy import select, update, or_
 
-from app.core.database import async_session_factory
+from app.core.database import async_session
 from app.models.vendor import Vendor
 from app.models.inventory import Warehouse
 from app.models.product import Brand
@@ -43,7 +43,7 @@ BRANDS = [
 ]
 
 async def main():
-    async with async_session_factory() as db:
+    async with async_session() as db:
         # Seed brands
         res = await db.execute(select(Brand))
         existing = res.scalars().all()
@@ -56,7 +56,8 @@ async def main():
             print(f"{len(existing)} brands already exist")
 
         # Seed warehouses
-        existing_wh = res.scalars().all()
+        res_wh = await db.execute(select(Warehouse))
+        existing_wh = res_wh.scalars().all()
         if not existing_wh:
             for i in range(1, 4):
                 db.add(Warehouse(

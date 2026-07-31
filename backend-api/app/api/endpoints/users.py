@@ -5,7 +5,7 @@ from sqlalchemy import select, func, or_
 
 from app.core.database import get_db
 from app.core.security import hash_password
-from app.core.deps import get_current_user, require_permission
+from app.core.deps import require_permission
 from app.models.user import User, UserRole
 from app.schemas.user import UserCreate, UserUpdate, UserResponse
 
@@ -19,6 +19,7 @@ async def list_users(
     size: int = Query(20, ge=1, le=100),
     search: str = Query(None),
     role: str = Query(None),
+    exclude_role: str = Query(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("product:*")),
 ):
@@ -29,10 +30,13 @@ async def list_users(
                 User.username.ilike(f"%{search}%"),
                 User.full_name.ilike(f"%{search}%"),
                 User.email.ilike(f"%{search}%"),
+                User.phone.ilike(f"%{search}%"),
             )
         )
     if role:
         query = query.where(User.role == UserRole(role))
+    if exclude_role:
+        query = query.where(User.role != UserRole(exclude_role))
 
     total = await db.execute(select(func.count(User.id)).where(query.whereclause) if query.whereclause else select(func.count(User.id)))
     result = await db.execute(

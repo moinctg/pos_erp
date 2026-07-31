@@ -1,4 +1,4 @@
-import uuid
+﻿import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, Boolean, DateTime, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
@@ -28,7 +28,7 @@ class User(Base):
     full_name = Column(String(255), nullable=False)
     hashed_password = Column(String(255), nullable=False)
     phone = Column(String(20), unique=True, nullable=True)
-    role = Column(SAEnum(UserRole), default=UserRole.CASHIER, nullable=False)
+    role = Column(SAEnum(UserRole, values_callable=lambda x: [e.value for e in x]), default=UserRole.CASHIER, nullable=False)
     is_active = Column(Boolean, default=True)
     is_mfa_enabled = Column(Boolean, default=False)
     mfa_secret = Column(String(255), nullable=True)

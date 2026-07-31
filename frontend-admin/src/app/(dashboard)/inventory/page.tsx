@@ -9,10 +9,10 @@ import { toast } from 'sonner'
 import {
   Package, Plus, Warehouse, ArrowDown, ArrowUp,
   ArrowLeftRight, AlertTriangle, Settings, History,
-  Search, ClipboardList,
+  Search, ClipboardList, ScanLine, CheckCircle2,
 } from 'lucide-react'
 
-type Tab = 'stock' | 'stock-in' | 'stock-out' | 'transfer' | 'warehouses' | 'batches' | 'movements' | 'alerts'
+type Tab = 'stock' | 'stock-in' | 'stock-out' | 'transfer' | 'warehouses' | 'batches' | 'movements' | 'alerts' | 'serial-numbers' | 'cycle-counts'
 
 export default function InventoryPage() {
   const queryClient = useQueryClient()
@@ -25,6 +25,8 @@ export default function InventoryPage() {
     { id: 'stock-in' as Tab, label: 'Stock In', icon: ArrowDown },
     { id: 'stock-out' as Tab, label: 'Stock Out', icon: ArrowUp },
     { id: 'transfer' as Tab, label: 'Transfer', icon: ArrowLeftRight },
+    { id: 'serial-numbers' as Tab, label: 'Serial #', icon: ScanLine },
+    { id: 'cycle-counts' as Tab, label: 'Cycle Count', icon: CheckCircle2 },
     { id: 'warehouses' as Tab, label: 'Warehouses', icon: Warehouse },
     { id: 'batches' as Tab, label: 'Batches', icon: ClipboardList },
     { id: 'movements' as Tab, label: 'Movements', icon: History },
@@ -430,6 +432,10 @@ const { data: warehouses } = useQuery({
         </Card>
       )}
 
+      {tab === 'serial-numbers' && <SerialNumberManager />}
+
+      {tab === 'cycle-counts' && <CycleCountManager />}
+
       {tab === 'movements' && (
         <Card>
           <div className="p-4 border-b">
@@ -467,6 +473,380 @@ const { data: warehouses } = useQuery({
                     <td className="px-4 py-3 text-xs">{m.warehouse_name}</td>
                     <td className="px-4 py-3 text-xs text-gray-500 max-w-[200px] truncate">{m.notes || '-'}</td>
                     <td className="px-4 py-3 text-xs">{new Date(m.created_at).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+    </div>
+  )
+}
+
+function SerialNumberManager() {
+  const queryClient = useQueryClient()
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [showRegister, setShowRegister] = useState(false)
+  const [showBulk, setShowBulk] = useState(false)
+  const [form, setForm] = useState({ product_id: '', serial_number: '', warehouse_id: '', notes: '' })
+  const [bulkForm, setBulkForm] = useState({ product_id: '', warehouse_id: '', serial_numbers: '' })
+
+  const { data: serials } = useQuery({
+    queryKey: ['serial-numbers', search, statusFilter],
+    queryFn: () => inventoryAPI.serialNumbers.list({ search, status: statusFilter || undefined }).then(r => r.data),
+  })
+
+  const { data: products } = useQuery({
+    queryKey: ['products-list'],
+    queryFn: () => productsAPI.list({ size: 200 }).then(r => r.data),
+  })
+
+  const { data: warehouses } = useQuery({
+    queryKey: ['warehouses'],
+    queryFn: () => inventoryAPI.warehouses.list().then(r => r.data),
+  })
+
+  const registerMutation = useMutation({
+    mutationFn: (data: any) => inventoryAPI.serialNumbers.register(data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['serial-numbers'] }); setShowRegister(false); setForm({ product_id: '', serial_number: '', warehouse_id: '', notes: '' }); toast.success('Serial registered') },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
+  })
+
+  const bulkMutation = useMutation({
+    mutationFn: (data: any) => inventoryAPI.serialNumbers.bulkRegister(data),
+    onSuccess: (res: any) => { queryClient.invalidateQueries({ queryKey: ['serial-numbers'] }); setShowBulk(false); setBulkForm({ product_id: '', warehouse_id: '', serial_numbers: '' }); toast.success(`${res.data.created} serials registered, ${res.data.skipped} skipped`) },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
+  })
+
+  return (
+    <Card>
+      <div className="p-4 border-b flex items-center justify-between gap-4">
+        <div className="relative flex-1 max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search serial #..." className="w-full pl-10 pr-4 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+        </div>
+        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="px-3 py-2 border rounded-lg text-sm">
+          <option value="">All Status</option>
+          <option value="available">Available</option>
+          <option value="reserved">Reserved</option>
+          <option value="sold">Sold</option>
+          <option value="returned">Returned</option>
+          <option value="damaged">Damaged</option>
+        </select>
+        <button onClick={() => setShowRegister(true)} className="flex items-center gap-2 px-3 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700"><Plus className="w-4 h-4" /> Register</button>
+        <button onClick={() => setShowBulk(true)} className="flex items-center gap-2 px-3 py-2 border rounded-lg text-sm hover:bg-gray-50"><ScanLine className="w-4 h-4" /> Bulk</button>
+      </div>
+
+      {showRegister && (
+        <div className="p-4 border-b bg-gray-50">
+          <form onSubmit={e => { e.preventDefault(); registerMutation.mutate(form) }} className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Product *</label>
+              <select value={form.product_id} onChange={e => setForm({ ...form, product_id: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm" required>
+                <option value="">Select</option>
+                {products?.items?.map((p: any) => (<option key={p.id} value={p.id}>{p.name}</option>))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Serial Number *</label>
+              <input type="text" value={form.serial_number} onChange={e => setForm({ ...form, serial_number: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm" required />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Warehouse</label>
+              <select value={form.warehouse_id} onChange={e => setForm({ ...form, warehouse_id: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm">
+                <option value="">Select</option>
+                {warehouses?.items?.map((w: any) => (<option key={w.id} value={w.id}>{w.name}</option>))}
+              </select>
+            </div>
+            <div className="flex items-end gap-2">
+              <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm" disabled={registerMutation.isPending}>{registerMutation.isPending ? 'Saving...' : 'Save'}</button>
+              <button type="button" onClick={() => setShowRegister(false)} className="px-4 py-2 border rounded-lg text-sm">Cancel</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showBulk && (
+        <div className="p-4 border-b bg-gray-50">
+          <form onSubmit={e => { e.preventDefault(); bulkMutation.mutate({ product_id: bulkForm.product_id, warehouse_id: bulkForm.warehouse_id || undefined, serial_numbers: bulkForm.serial_numbers.split('\n').map(s => s.trim()).filter(Boolean) }) }} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Product *</label>
+                <select value={bulkForm.product_id} onChange={e => setBulkForm({ ...bulkForm, product_id: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm" required>
+                  <option value="">Select</option>
+                  {products?.items?.map((p: any) => (<option key={p.id} value={p.id}>{p.name}</option>))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Warehouse</label>
+                <select value={bulkForm.warehouse_id} onChange={e => setBulkForm({ ...bulkForm, warehouse_id: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm">
+                  <option value="">Select</option>
+                  {warehouses?.items?.map((w: any) => (<option key={w.id} value={w.id}>{w.name}</option>))}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Serial Numbers (one per line)</label>
+              <textarea value={bulkForm.serial_numbers} onChange={e => setBulkForm({ ...bulkForm, serial_numbers: e.target.value })} rows={6} className="w-full px-3 py-2 border rounded-lg text-sm font-mono" required placeholder="SN-001\nSN-002\nSN-003" />
+            </div>
+            <div className="flex gap-2">
+              <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm" disabled={bulkMutation.isPending}>{bulkMutation.isPending ? 'Registering...' : 'Register All'}</button>
+              <button type="button" onClick={() => setShowBulk(false)} className="px-4 py-2 border rounded-lg text-sm">Cancel</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b bg-gray-50">
+              <th className="text-left px-4 py-3 font-medium text-gray-600">Serial #</th>
+              <th className="text-left px-4 py-3 font-medium text-gray-600">Product</th>
+              <th className="text-left px-4 py-3 font-medium text-gray-600">Warehouse</th>
+              <th className="text-center px-4 py-3 font-medium text-gray-600">Status</th>
+              <th className="text-left px-4 py-3 font-medium text-gray-600">Bin</th>
+              <th className="text-left px-4 py-3 font-medium text-gray-600">Created</th>
+            </tr>
+          </thead>
+          <tbody>
+            {serials?.length === 0 ? (
+              <tr><td colSpan={6} className="text-center py-8 text-gray-400">No serial numbers registered</td></tr>
+            ) : serials?.map((s: any) => (
+              <tr key={s.id} className="border-b hover:bg-gray-50">
+                <td className="px-4 py-3 font-mono text-xs font-medium">{s.serial_number}</td>
+                <td className="px-4 py-3">
+                  <div className="font-medium">{s.product_name}</div>
+                  <div className="text-xs text-gray-400">{s.product_sku}</div>
+                </td>
+                <td className="px-4 py-3 text-xs">{s.warehouse_name || '-'}</td>
+                <td className="px-4 py-3 text-center">
+                  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
+                    s.status === 'available' ? 'bg-green-100 text-green-800' :
+                    s.status === 'reserved' ? 'bg-yellow-100 text-yellow-800' :
+                    s.status === 'sold' ? 'bg-blue-100 text-blue-800' :
+                    s.status === 'returned' ? 'bg-purple-100 text-purple-800' :
+                    'bg-red-100 text-red-800'
+                  }`}>{s.status}</span>
+                </td>
+                <td className="px-4 py-3 text-xs">{s.location_bin || '-'}</td>
+                <td className="px-4 py-3 text-xs">{new Date(s.created_at).toLocaleDateString()}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  )
+}
+
+function CycleCountManager() {
+  const queryClient = useQueryClient()
+  const [statusFilter, setStatusFilter] = useState('')
+  const [selected, setSelected] = useState<any>(null)
+  const [showCreate, setShowCreate] = useState(false)
+  const [createForm, setCreateForm] = useState({ warehouse_id: '', zone: '', scheduled_date: '', notes: '' })
+  const [counts, setCounts] = useState<Record<string, number>>({})
+
+  const { data: cycleCounts } = useQuery({
+    queryKey: ['cycle-counts', statusFilter],
+    queryFn: () => inventoryAPI.cycleCounts.list({ status: statusFilter || undefined }).then(r => r.data),
+  })
+
+  const { data: ccDetail } = useQuery({
+    queryKey: ['cycle-count', selected?.id],
+    queryFn: () => inventoryAPI.cycleCounts.get(selected.id).then(r => r.data),
+    enabled: !!selected,
+  })
+
+  const { data: warehouses } = useQuery({
+    queryKey: ['warehouses'],
+    queryFn: () => inventoryAPI.warehouses.list().then(r => r.data),
+  })
+
+  const createMutation = useMutation({
+    mutationFn: (data: any) => inventoryAPI.cycleCounts.create(data),
+    onSuccess: (res: any) => { queryClient.invalidateQueries({ queryKey: ['cycle-counts'] }); setShowCreate(false); setSelected(res.data); toast.success('Cycle count created') },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
+  })
+
+  const startMutation = useMutation({
+    mutationFn: (id: string) => inventoryAPI.cycleCounts.start(id),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['cycle-counts'] }); toast.success('Count started') },
+  })
+
+  const completeMutation = useMutation({
+    mutationFn: (id: string) => inventoryAPI.cycleCounts.complete(id),
+    onSuccess: (res: any) => { queryClient.invalidateQueries({ queryKey: ['cycle-counts', selected?.id] }); toast.success(`Count completed. ${res.data.adjustments_made} adjustments made.`) },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
+  })
+
+  const updateItemMutation = useMutation({
+    mutationFn: ({ ccId, itemId, data }: any) => inventoryAPI.cycleCounts.updateItem(ccId, itemId, data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['cycle-count', selected?.id] }) },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
+  })
+
+  const handleRecordCount = (itemId: string) => {
+    const qty = counts[itemId]
+    if (qty === undefined || qty === null) return
+    updateItemMutation.mutate({ ccId: selected.id, itemId, data: { counted_quantity: qty } })
+  }
+
+  return (
+    <div className="space-y-4">
+      {!selected ? (
+        <Card>
+          <div className="p-4 border-b flex items-center justify-between gap-4">
+            <h3 className="font-semibold text-gray-900">Cycle Counts</h3>
+            <div className="flex gap-2">
+              <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="px-3 py-2 border rounded-lg text-sm">
+                <option value="">All</option>
+                <option value="draft">Draft</option>
+                <option value="in_progress">In Progress</option>
+                <option value="completed">Completed</option>
+              </select>
+              <button onClick={() => setShowCreate(true)} className="flex items-center gap-2 px-3 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700"><Plus className="w-4 h-4" /> New Count</button>
+            </div>
+          </div>
+
+          {showCreate && (
+            <div className="p-4 border-b bg-gray-50">
+              <form onSubmit={e => { e.preventDefault(); createMutation.mutate({ ...createForm, scheduled_date: createForm.scheduled_date || undefined }) }} className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 mb-1">Warehouse *</label>
+                  <select value={createForm.warehouse_id} onChange={e => setCreateForm({ ...createForm, warehouse_id: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm" required>
+                    <option value="">Select</option>
+                    {warehouses?.items?.map((w: any) => (<option key={w.id} value={w.id}>{w.name}</option>))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 mb-1">Zone</label>
+                  <input type="text" value={createForm.zone} onChange={e => setCreateForm({ ...createForm, zone: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 mb-1">Scheduled Date</label>
+                  <input type="date" value={createForm.scheduled_date} onChange={e => setCreateForm({ ...createForm, scheduled_date: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm" />
+                </div>
+                <div className="flex items-end gap-2">
+                  <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm" disabled={createMutation.isPending}>{createMutation.isPending ? 'Creating...' : 'Create'}</button>
+                  <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 border rounded-lg text-sm">Cancel</button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-gray-50">
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Count #</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Warehouse</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Zone</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-600">Status</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Items</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Counted</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Variance</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Date</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-600"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {cycleCounts?.length === 0 ? (
+                  <tr><td colSpan={9} className="text-center py-8 text-gray-400">No cycle counts yet</td></tr>
+                ) : cycleCounts?.map((cc: any) => (
+                  <tr key={cc.id} className="border-b hover:bg-gray-50">
+                    <td className="px-4 py-3 font-mono text-xs font-medium">{cc.count_number}</td>
+                    <td className="px-4 py-3">{cc.warehouse_name}</td>
+                    <td className="px-4 py-3 text-xs">{cc.zone || '-'}</td>
+                    <td className="px-4 py-3 text-center">
+                      <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
+                        cc.status === 'draft' ? 'bg-gray-100 text-gray-700' :
+                        cc.status === 'in_progress' ? 'bg-yellow-100 text-yellow-800' :
+                        'bg-green-100 text-green-800'
+                      }`}>{cc.status}</span>
+                    </td>
+                    <td className="px-4 py-3 text-right">{cc.total_items}</td>
+                    <td className="px-4 py-3 text-right">{cc.counted_items}</td>
+                    <td className="px-4 py-3 text-right">{cc.total_variance}</td>
+                    <td className="px-4 py-3 text-xs">{cc.scheduled_date || new Date(cc.created_at).toLocaleDateString()}</td>
+                    <td className="px-4 py-3 text-center">
+                      <button onClick={() => setSelected(cc)} className="px-2 py-1 text-xs bg-blue-100 text-blue-700 rounded hover:bg-blue-200">Open</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : (
+        <Card>
+          <div className="p-4 border-b flex items-center justify-between">
+            <div>
+              <h3 className="font-semibold text-gray-900">
+                {ccDetail?.count_number} — {ccDetail?.warehouse_name}
+                {ccDetail?.zone && <span className="text-sm font-normal text-gray-500 ml-2">({ccDetail.zone})</span>}
+              </h3>
+              <p className="text-xs text-gray-500">
+                Status: {ccDetail?.status} | Items: {ccDetail?.counted_items}/{ccDetail?.total_items} | Variance: {ccDetail?.total_variance}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              {ccDetail?.status === 'draft' && (
+                <button onClick={() => startMutation.mutate(selected.id)} className="px-3 py-2 bg-yellow-600 text-white rounded-lg text-sm hover:bg-yellow-700">Start Count</button>
+              )}
+              {ccDetail?.status === 'in_progress' && (
+                <button onClick={() => { if (confirm('Complete count and adjust inventory?')) completeMutation.mutate(selected.id) }} className="px-3 py-2 bg-green-600 text-white rounded-lg text-sm hover:bg-green-700">Complete & Adjust</button>
+              )}
+              <button onClick={() => setSelected(null)} className="px-3 py-2 border rounded-lg text-sm hover:bg-gray-50">Back</button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-gray-50">
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Product</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Expected</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Counted</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Variance</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-600">Record</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ccDetail?.items?.map((item: any) => (
+                  <tr key={item.id} className={`border-b hover:bg-gray-50 ${
+                    item.variance !== 0 ? (item.variance > 0 ? 'bg-green-50' : 'bg-red-50') : ''
+                  }`}>
+                    <td className="px-4 py-3">
+                      <div className="font-medium">{item.product_name}</div>
+                      <div className="text-xs text-gray-400">{item.product_sku}</div>
+                    </td>
+                    <td className="px-4 py-3 text-right">{item.expected_quantity}</td>
+                    <td className="px-4 py-3 text-right font-medium">
+                      {item.counted_quantity !== null ? item.counted_quantity : (
+                        <span className="text-gray-400">—</span>
+                      )}
+                    </td>
+                    <td className={`px-4 py-3 text-right font-bold ${
+                      item.variance > 0 ? 'text-green-600' : item.variance < 0 ? 'text-red-600' : ''
+                    }`}>
+                      {item.variance !== 0 ? (item.variance > 0 ? '+' : '') + item.variance : item.variance === 0 && item.counted_quantity !== null ? '0' : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      {ccDetail?.status === 'in_progress' && (
+                        <div className="flex items-center gap-2 justify-center">
+                          <input type="number" step="0.01" className="w-20 px-2 py-1 border rounded text-sm" placeholder="Count"
+                            onChange={e => setCounts({ ...counts, [item.id]: +e.target.value })} />
+                          <button onClick={() => handleRecordCount(item.id)} disabled={updateItemMutation.isPending}
+                            className="px-2 py-1 text-xs bg-blue-100 text-blue-700 rounded hover:bg-blue-200 disabled:opacity-50">
+                            Save
+                          </button>
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

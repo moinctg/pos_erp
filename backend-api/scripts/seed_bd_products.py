@@ -15,8 +15,9 @@ def _slugify(text: str) -> str:
 
 from sqlalchemy import select, func  # noqa: E402
 
-from app.core.database import async_session_factory  # noqa: E402
+from app.core.database import async_session  # noqa: E402
 from app.core.config import settings  # noqa: E402
+from app.models.inventory import Warehouse, Inventory  # noqa: E402
 from app.models.product import (  # noqa: E402
     Category,
     SubCategory,
@@ -129,7 +130,7 @@ def price_for(category_slug: str) -> tuple:
 
 
 async def main():
-    async with async_session_factory() as db:
+    async with async_session() as db:
         # Units
         units = {}
         res = await db.execute(select(Unit))
@@ -221,6 +222,45 @@ async def main():
         await db.commit()
         print(f"Seed complete. Added {total_added} new products across "
             f"{len(CATEGORIES)} categories.")
+
+        # Ensure at least one warehouse exists for inventory
+        res_wh = await db.execute(select(Warehouse).where(Warehouse.is_default == True))
+        warehouse = res_wh.scalar_one_or_none()
+        if not warehouse:
+            res_wh = await db.execute(select(Warehouse).order_by(Warehouse.created_at.asc()).limit(1))
+            warehouse = res_wh.scalar_one_or_none()
+        if not warehouse:
+            warehouse = Warehouse(
+                name="Main Warehouse",
+                code="WH-MAIN",
+                location="Main",
+                is_default=True,
+                is_active=True,
+            )
+            db.add(warehouse)
+            await db.flush()
+
+        # Seed inventory for products that don't have any yet (idempotent)
+        stock_added = 0
+        res_prods = await db.execute(select(Product))
+        for p in res_prods.scalars().all():
+            has_inv = await db.execute(
+                select(func.count(Inventory.id)).where(Inventory.product_id == p.id)
+            )
+            if has_inv.scalar():
+                continue
+            qty = random.randint(50, 500)
+            db.add(Inventory(
+                product_id=p.id,
+                warehouse_id=warehouse.id,
+                quantity=float(qty),
+                reserved_quantity=0.0,
+                available_quantity=float(qty),
+            ))
+            stock_added += 1
+        await db.commit()
+        if stock_added:
+            print(f"Seeded inventory for {stock_added} products.")
 
 
 if __name__ == "__main__":

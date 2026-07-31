@@ -19,6 +19,11 @@ from app.schemas.order import OrderCreate, OrderResponse, OrderListResponse, Ord
 from app.schemas.inventory import InventoryItemResponse, StockMovementResponse, BatchResponse
 from app.schemas.vendor import VendorCreate, VendorUpdate, VendorResponse, VendorListResponse
 from app.schemas.accounting import AccountResponse, JournalEntryResponse
+from app.schemas.promotion import (
+    PromotionCreate, PromotionUpdate, PromotionResponse,
+    TieredPricingCreate, TieredPricingUpdate, TieredPricingResponse,
+    ValidatePromotionRequest, ValidatePromotionResponse,
+)
 
 __all__ = [
     "UserCreate", "UserUpdate", "UserResponse", "TokenResponse", "LoginRequest",
@@ -36,4 +41,7 @@ __all__ = [
     "InventoryItemResponse", "StockMovementResponse", "BatchResponse",
     "VendorCreate", "VendorUpdate", "VendorResponse", "VendorListResponse",
     "AccountResponse", "JournalEntryResponse",
+    "PromotionCreate", "PromotionUpdate", "PromotionResponse",
+    "TieredPricingCreate", "TieredPricingUpdate", "TieredPricingResponse",
+    "ValidatePromotionRequest", "ValidatePromotionResponse",
 ]

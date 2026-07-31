@@ -46,6 +46,7 @@ class OrderCreate(BaseModel):
     delivery_charge: float = Field(default=0.0, ge=0)
     discount_amount: float = Field(default=0.0, ge=0)
     tax_amount: float = Field(default=0.0, ge=0)
+    coupon_code: Optional[str] = None
     items: list[OrderItemCreate] = Field(..., min_length=1)
     notes: Optional[str] = None
 
@@ -82,6 +83,8 @@ class OrderResponse(BaseModel):
     customer_notes: Optional[str]
     subtotal: float
     discount_amount: float
+    coupon_discount: float = 0.0
+    promotion_discount: float = 0.0
     tax_amount: float
     delivery_charge: float
     total_amount: float

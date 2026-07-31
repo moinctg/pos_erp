@@ -4,7 +4,7 @@ import os
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from app.core.database import engine, async_session_factory
+from app.core.database import engine
 from app.models import (
     user, product, category, vendor, order, inventory, purchase,
     member, accounting, company, currency, budget, payment, delivery,

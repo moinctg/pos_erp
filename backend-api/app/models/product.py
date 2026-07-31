@@ -1,4 +1,4 @@
-import uuid
+﻿import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, Boolean, DateTime, Float, Integer, Text, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
@@ -83,7 +83,7 @@ class Product(Base):
     name = Column(String(255), nullable=False, index=True)
     slug = Column(String(255), unique=True, nullable=False)
     description = Column(Text, nullable=True)
-    product_type = Column(SAEnum(ProductType), default=ProductType.GROCERY)
+    product_type = Column(SAEnum(ProductType, values_callable=lambda x: [e.value for e in x]), default=ProductType.GROCERY)
 
     category_id = Column(UUID(as_uuid=True), ForeignKey("categories.id"), nullable=True)
     subcategory_id = Column(UUID(as_uuid=True), ForeignKey("subcategories.id"), nullable=True)
@@ -143,6 +143,37 @@ class Product(Base):
     batches = relationship("Batch", back_populates="product", cascade="all, delete-orphan")
     vendor_products = relationship("VendorProduct", back_populates="product", cascade="all, delete-orphan")
     variants = relationship("ProductVariant", back_populates="product", cascade="all, delete-orphan")
+
+
+class ProductBOM(Base):
+    __tablename__ = "product_boms"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    product_id = Column(UUID(as_uuid=True), ForeignKey("products.id"), nullable=False, index=True)
+    component_id = Column(UUID(as_uuid=True), ForeignKey("products.id"), nullable=False)
+    quantity = Column(Float, default=1.0)
+    wastage_percent = Column(Float, default=0.0)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    product = relationship("Product", foreign_keys=[product_id], backref="bom_products")
+    component = relationship("Product", foreign_keys=[component_id], backref="bom_components")
+
+
+class ProductUOM(Base):
+    __tablename__ = "product_uoms"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    product_id = Column(UUID(as_uuid=True), ForeignKey("products.id"), nullable=False)
+    uom_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=False)
+    factor = Column(Float, default=1.0)
+    is_base = Column(Boolean, default=False)
+    is_purchase_uom = Column(Boolean, default=False)
+    selling_price = Column(Float, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    product = relationship("Product", backref="product_uoms")
+    uom = relationship("Unit")
 
 
 class ProductVariant(Base):

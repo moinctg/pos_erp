@@ -32,24 +32,29 @@ export function useWebSocket(options: WebSocketOptions = {}) {
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const host = process.env.NEXT_PUBLIC_WS_URL || (window.location.hostname === 'localhost' ? 'localhost:8000' : window.location.host)
-    const url = `${protocol}//${host}/api/v1/ws/notifications?token=${token}`
+    const url = `${protocol}//${host}/api/v1/ws/notifications`
 
     try {
       const ws = new WebSocket(url)
       wsRef.current = ws
 
       ws.onopen = () => {
-        setConnected(true)
-        onStatusChange?.(true)
+        ws.send(JSON.stringify({ type: 'auth', token }))
       }
 
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data)
-          if (data.type === 'notification') {
+          if (data.type === 'connected') {
+            setConnected(true)
+            onStatusChange?.(true)
+          } else if (data.type === 'notification') {
             const notif: Notification = data
             setLastNotification(notif)
             onNotification?.(notif)
+          } else if (data.type === 'error') {
+            console.error('WebSocket auth error:', data.message)
+            ws.close()
           }
         } catch { /* ignore */ }
       }

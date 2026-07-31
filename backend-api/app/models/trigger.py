@@ -1,4 +1,4 @@
-import uuid
+﻿import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, Boolean, DateTime, Integer, Text, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
@@ -26,7 +26,7 @@ class DripCampaign(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String(255), nullable=False)
-    trigger_event = Column(SAEnum(TriggerEvent), nullable=False)
+    trigger_event = Column(SAEnum(TriggerEvent, values_callable=lambda x: [e.value for e in x]), nullable=False)
     delay_hours = Column(Integer, default=0)
     notification_type = Column(String(20), default="sms")
     subject = Column(String(255), nullable=True)

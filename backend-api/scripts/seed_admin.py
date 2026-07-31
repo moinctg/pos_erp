@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 from sqlalchemy import select, func
 
-from app.core.database import async_session_factory
+from app.core.database import async_session
 from app.models.user import User, UserRole
 from app.core.security import hash_password
 
@@ -18,7 +18,7 @@ ADMIN_PHONE = "+8801234567890"
 
 
 async def main():
-    async with async_session_factory() as db:
+    async with async_session() as db:
         existing = await db.execute(
             select(User).where(User.username == ADMIN_USERNAME)
         )

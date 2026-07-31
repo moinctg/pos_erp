@@ -3,14 +3,14 @@ import logging
 from datetime import datetime, timezone
 from typing import Dict, Set
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
 
-from app.core.database import get_db
+
+
 from app.core.security import decode_token
 from app.models.notification import Notification, NotificationType
-from app.models.user import User
+
 
 logger = logging.getLogger("pos_erp.ws")
 router = APIRouter()
@@ -54,20 +54,32 @@ manager = ConnectionManager()
 
 
 @router.websocket("/ws/notifications")
-async def notification_websocket(websocket: WebSocket, token: str):
-    payload = decode_token(token)
-    if not payload:
-        await websocket.close(code=4001)
-        return
+async def notification_websocket(websocket: WebSocket):
+    await websocket.accept()
 
-    user_id = payload.get("sub")
-    if not user_id:
-        await websocket.close(code=4001)
-        return
-
-    await manager.connect(websocket, user_id)
-
+    user_id = None
     try:
+        data = await websocket.receive_text()
+        msg = json.loads(data)
+        if msg.get("type") == "auth":
+            token = msg.get("token", "")
+            payload = decode_token(token)
+            if not payload:
+                await websocket.send_json({"type": "error", "message": "Invalid token"})
+                await websocket.close(code=4001)
+                return
+            user_id = payload.get("sub")
+            if not user_id:
+                await websocket.send_json({"type": "error", "message": "Invalid user"})
+                await websocket.close(code=4001)
+                return
+        else:
+            await websocket.send_json({"type": "error", "message": "Auth required"})
+            await websocket.close(code=4001)
+            return
+
+        await manager.connect(websocket, user_id)
+
         await manager.send_to_user(user_id, {
             "type": "connected",
             "message": "Real-time notifications active",
@@ -81,11 +93,13 @@ async def notification_websocket(websocket: WebSocket, token: str):
                 await manager.send_to_user(user_id, {"type": "pong"})
 
     except WebSocketDisconnect:
-        manager.disconnect(websocket, user_id)
-        logger.info(f"WebSocket disconnected for user {user_id}")
+        if user_id:
+            manager.disconnect(websocket, user_id)
+            logger.info(f"WebSocket disconnected for user {user_id}")
     except Exception as e:
-        manager.disconnect(websocket, user_id)
-        logger.error(f"WebSocket error for user {user_id}: {e}")
+        if user_id:
+            manager.disconnect(websocket, user_id)
+            logger.error(f"WebSocket error for user {user_id}: {e}")
 
 
 async def notify_user(db: AsyncSession, user_id: str, notification_type: str, title: str, message: str, data: dict | None = None):

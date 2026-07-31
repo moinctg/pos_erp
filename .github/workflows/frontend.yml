@@ -1,37 +1,46 @@
-name: Frontend CI/CD
+name: Frontend CI
 
 on:
   push:
     branches: [main, develop]
     paths:
-      - "frontend/**"
+      - "frontend-admin/**"
       - "frontend-member/**"
       - ".github/workflows/frontend.yml"
   pull_request:
     branches: [main]
-    paths:
-      - "frontend/**"
-      - "frontend-member/**"
 
 jobs:
-  lint-and-build:
+  admin:
+    name: Frontend Admin
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        app: [frontend, frontend-member]
     defaults:
       run:
-        working-directory: ${{ matrix.app }}
+        working-directory: frontend-admin
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
-          cache-dependency-path: ${{ matrix.app }}/package-lock.json
-      - name: Install dependencies
-        run: npm ci
-      - name: Lint
-        run: npm run lint -- --quiet || true
-      - name: Build
-        run: npm run build
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+
+  member:
+    name: Frontend Member
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend-member
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npm test
+      - run: npm run build

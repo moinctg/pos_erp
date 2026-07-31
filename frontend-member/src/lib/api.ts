@@ -61,6 +61,11 @@ export const storeAPI = {
     updateProfile: (data: any) => api.put('/members/me', data),
     obligation: (memberId: string, year?: number, month?: number) =>
       api.get(`/members/monthly-obligation/check/${memberId}`, { params: { year, month } }),
+    dashboard: () => api.get('/members/me/dashboard'),
+    referralCode: () => api.get('/members/me/referral-code'),
+    referrals: () => api.get('/members/me/referrals'),
+    toggleAutoRenewal: (enabled: boolean) =>
+      api.put('/members/me/auto-renewal', { enabled }),
   },
   customers: {
     register: (data: any) => api.post('/auth/register', { ...data, role: 'customer' }),

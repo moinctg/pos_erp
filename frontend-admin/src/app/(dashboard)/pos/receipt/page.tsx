@@ -106,6 +106,12 @@ function ReceiptContent() {
                 <span>{data.customer_name}</span>
               </div>
             )}
+            {data.customer_phone && (
+              <div className="flex justify-between">
+                <span className="text-gray-600">Phone:</span>
+                <span>{data.customer_phone}</span>
+              </div>
+            )}
             {data.member && (
               <>
                 <div className="flex justify-between">

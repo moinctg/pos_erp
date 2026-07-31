@@ -77,8 +77,18 @@ services:
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadmin
       MINIO_BUCKET_PRODUCTS: product-images
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
+      BACKUP_PATH: /app/backups
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-6}
+      BACKUP_ON_MUTATION: ${BACKUP_ON_MUTATION:-true}
+      BACKUP_MUTATION_DEBOUNCE_MINUTES: ${BACKUP_MUTATION_DEBOUNCE_MINUTES:-30}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
     ports:
       - "8000:8000"
+    volumes:
+      - ../backend-api/app:/app/app
+      - ../backend-api/scripts:/app/scripts
+      - ../backups:/app/backups
     depends_on:
       postgres:
         condition: service_healthy
@@ -98,6 +108,28 @@ services:
       NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
     ports:
       - "3000:3000"
+    volumes:
+      - ../frontend-admin/src:/app/src
+      - ../frontend-admin/public:/app/public
+    depends_on:
+      - backend-api
+    restart: unless-stopped
+
+  frontend-member:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.storefront
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    container_name: pos_erp_storefront
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+    ports:
+      - "3001:3001"
+    volumes:
+      - ../frontend-member/src:/app/src
+      - ../frontend-member/public:/app/public
     depends_on:
       - backend-api
     restart: unless-stopped
@@ -128,6 +160,7 @@ services:
     depends_on:
       - backend-api
       - frontend-admin
+      - frontend-member
     restart: unless-stopped
 
 volumes:

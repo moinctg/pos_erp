@@ -1,14 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, text, or_
-from sqlalchemy.orm import selectinload
-from uuid import uuid4
+from sqlalchemy import select, func, text
 from datetime import datetime, timezone
-import random, string
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_permission
-from app.models.inventory import Warehouse, Inventory, StockMovement, Batch, MovementType
+from app.core.deps import require_permission
+from app.models.inventory import Warehouse, Inventory, StockMovement, Batch, MovementType, SerialNumber, SerialNumberStatus, CycleCount, CycleCountStatus, CycleCountItem
 from app.models.product import Product
 from app.models.user import User
 from app.schemas.inventory import (
@@ -16,8 +13,10 @@ from app.schemas.inventory import (
     InventoryItemResponse,
     StockInRequest, StockOutRequest, StockTransferRequest, StockAdjustmentRequest,
     StockMovementResponse,
-    BatchCreate, BatchUpdate, BatchResponse,
+    BatchCreate, BatchResponse,
     ReorderLevelUpdate,
+    SerialNumberCreate, SerialNumberBulkCreate, SerialNumberResponse,
+    CycleCountCreate, CycleCountItemUpdate, CycleCountItemResponse, CycleCountResponse,
 )
 
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
@@ -582,8 +581,8 @@ async def abc_analysis(
                 FROM product_sales
             )
             SELECT id, name, sku, revenue, qty_sold,
-                   ROUND(revenue / NULLIF(total_revenue, 0) * 100, 1) as pct,
-                   ROUND(running_total / NULLIF(total_revenue, 0) * 100, 1) as cumulative_pct
+                   COALESCE(ROUND((revenue / NULLIF(total_revenue, 0) * 100)::numeric, 1), 0) as pct,
+                   COALESCE(ROUND((running_total / NULLIF(total_revenue, 0) * 100)::numeric, 1), 0) as cumulative_pct
             FROM ranked
             ORDER BY revenue DESC
             LIMIT 200
@@ -798,3 +797,438 @@ async def auto_reorder_suggestions(
         "items": suggestions,
         "message": "These products are below reorder level. Suggested quantities are based on 1.5x monthly average sales.",
     }
+
+
+# ─── Serial Numbers ────────────────────────────────────────────
+
+
+@router.get("/serial-numbers", response_model=list[SerialNumberResponse])
+async def list_serial_numbers(
+    product_id: str = Query(None),
+    status: str = Query(None),
+    search: str = Query(None),
+    page: int = Query(1, ge=1),
+    size: int = Query(50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory:read")),
+):
+    conditions = []
+    if product_id:
+        conditions.append(SerialNumber.product_id == product_id)
+    if status:
+        conditions.append(SerialNumber.status == status)
+    if search:
+        conditions.append(SerialNumber.serial_number.ilike(f"%{search}%"))
+
+    base = select(SerialNumber)
+    if conditions:
+        base = base.where(*conditions)
+    base = base.order_by(SerialNumber.created_at.desc()).offset((page - 1) * size).limit(size)
+
+    result = await db.execute(base)
+    items = []
+    for sn in result.scalars().all():
+        prod = await db.execute(select(Product).where(Product.id == sn.product_id))
+        p = prod.scalar_one_or_none()
+        wh = await db.execute(select(Warehouse).where(Warehouse.id == sn.warehouse_id)) if sn.warehouse_id else (None, None)
+        wh_obj = wh.scalar_one_or_none() if wh else None
+        batch = await db.execute(select(Batch).where(Batch.id == sn.batch_id)) if sn.batch_id else (None, None)
+        b = batch.scalar_one_or_none() if batch else None
+
+        items.append(SerialNumberResponse(
+            id=sn.id, product_id=sn.product_id,
+            product_name=p.name if p else None, product_sku=p.sku if p else None,
+            serial_number=sn.serial_number, batch_id=sn.batch_id,
+            batch_number=b.batch_number if b else None,
+            warehouse_id=sn.warehouse_id, warehouse_name=wh_obj.name if wh_obj else None,
+            status=sn.status.value, order_id=sn.order_id,
+            location_bin=sn.location_bin, notes=sn.notes,
+            created_at=sn.created_at, sold_at=sn.sold_at,
+        ))
+    return items
+
+
+@router.post("/serial-numbers", response_model=SerialNumberResponse, status_code=201)
+async def register_serial_number(
+    data: SerialNumberCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory:write")),
+):
+    existing = await db.execute(
+        select(SerialNumber).where(SerialNumber.serial_number == data.serial_number)
+    )
+    if existing.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="Serial number already exists")
+
+    sn = SerialNumber(
+        product_id=data.product_id, serial_number=data.serial_number,
+        batch_id=data.batch_id, warehouse_id=data.warehouse_id,
+        location_bin=data.location_bin, notes=data.notes,
+    )
+    db.add(sn)
+    await db.flush()
+    await db.refresh(sn)
+
+    prod = await db.execute(select(Product).where(Product.id == sn.product_id))
+    p = prod.scalar_one_or_none()
+    return SerialNumberResponse(
+        id=sn.id, product_id=sn.product_id,
+        product_name=p.name if p else None, product_sku=p.sku if p else None,
+        serial_number=sn.serial_number, batch_id=sn.batch_id,
+        warehouse_id=sn.warehouse_id, status=sn.status.value,
+        location_bin=sn.location_bin, notes=sn.notes,
+        created_at=sn.created_at,
+    )
+
+
+@router.post("/serial-numbers/bulk", status_code=201)
+async def bulk_register_serial_numbers(
+    data: SerialNumberBulkCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory:write")),
+):
+    existing_sns = await db.execute(
+        select(SerialNumber.serial_number).where(SerialNumber.serial_number.in_(data.serial_numbers))
+    )
+    existing_set = {row[0] for row in existing_sns.fetchall()}
+
+    created = []
+    skipped = []
+    for sn_str in data.serial_numbers:
+        if sn_str in existing_set:
+            skipped.append(sn_str)
+            continue
+        sn = SerialNumber(
+            product_id=data.product_id, serial_number=sn_str,
+            batch_id=data.batch_id, warehouse_id=data.warehouse_id,
+        )
+        db.add(sn)
+        created.append(sn_str)
+    await db.flush()
+
+    return {"created": len(created), "skipped": len(skipped), "serial_numbers": created}
+
+
+@router.put("/serial-numbers/{sn_id}/status")
+async def update_serial_status(
+    sn_id: str,
+    status: str = Query(...),
+    order_id: str = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory:write")),
+):
+    result = await db.execute(select(SerialNumber).where(SerialNumber.id == sn_id))
+    sn = result.scalar_one_or_none()
+    if not sn:
+        raise HTTPException(status_code=404, detail="Serial number not found")
+
+    if status not in [s.value for s in SerialNumberStatus]:
+        raise HTTPException(status_code=400, detail=f"Invalid status. Valid: {[s.value for s in SerialNumberStatus]}")
+
+    sn.status = status
+    if status == "sold" and order_id:
+        sn.order_id = order_id
+        sn.sold_at = datetime.now(timezone.utc)
+    await db.flush()
+    return {"message": "Serial number status updated", "serial_number": sn.serial_number, "status": status}
+
+
+@router.get("/serial-numbers/check")
+async def check_serial_number(
+    serial_number: str = Query(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory:read")),
+):
+    result = await db.execute(
+        select(SerialNumber).where(SerialNumber.serial_number == serial_number)
+    )
+    sn = result.scalar_one_or_none()
+    if not sn:
+        return {"exists": False, "status": None, "product_id": None}
+    return {
+        "exists": True,
+        "status": sn.status.value,
+        "product_id": str(sn.product_id),
+        "serial_number": sn.serial_number,
+        "sold_at": sn.sold_at,
+    }
+
+
+# ─── Cycle Counts ──────────────────────────────────────────────
+
+
+def generate_count_number() -> str:
+    from datetime import datetime
+    import random, string
+    return "CC" + datetime.now().strftime("%y%m%d") + "".join(random.choices(string.digits, k=4))
+
+
+@router.get("/cycle-counts", response_model=list[CycleCountResponse])
+async def list_cycle_counts(
+    status: str = Query(None),
+    warehouse_id: str = Query(None),
+    page: int = Query(1, ge=1),
+    size: int = Query(50, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory:read")),
+):
+    conditions = []
+    if status:
+        conditions.append(CycleCount.status == status)
+    if warehouse_id:
+        conditions.append(CycleCount.warehouse_id == warehouse_id)
+
+    base = select(CycleCount)
+    if conditions:
+        base = base.where(*conditions)
+    base = base.order_by(CycleCount.created_at.desc()).offset((page - 1) * size).limit(size)
+
+    result = await db.execute(base)
+    items = []
+    for cc in result.scalars().all():
+        wh = await db.execute(select(Warehouse).where(Warehouse.id == cc.warehouse_id))
+        wh_obj = wh.scalar_one_or_none()
+        items.append(CycleCountResponse(
+            id=cc.id, count_number=cc.count_number,
+            warehouse_id=cc.warehouse_id, warehouse_name=wh_obj.name if wh_obj else None,
+            zone=cc.zone, status=cc.status.value, scheduled_date=cc.scheduled_date,
+            counted_by=cc.counted_by, notes=cc.notes, total_items=cc.total_items,
+            counted_items=cc.counted_items, total_variance=cc.total_variance,
+            created_at=cc.created_at, completed_at=cc.completed_at,
+        ))
+    return items
+
+
+@router.post("/cycle-counts", response_model=CycleCountResponse, status_code=201)
+async def create_cycle_count(
+    data: CycleCountCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory:write")),
+):
+    warehouse = await db.execute(select(Warehouse).where(Warehouse.id == data.warehouse_id))
+    if not warehouse.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Warehouse not found")
+
+    cc = CycleCount(
+        count_number=generate_count_number(),
+        warehouse_id=data.warehouse_id,
+        zone=data.zone,
+        scheduled_date=data.scheduled_date,
+        notes=data.notes,
+        status=CycleCountStatus.DRAFT,
+    )
+    db.add(cc)
+    await db.flush()
+
+    # Add items (all products in warehouse or specified product_ids)
+    if data.product_ids:
+        products_to_count = data.product_ids
+    else:
+        inv_result = await db.execute(
+            select(Inventory.product_id).where(Inventory.warehouse_id == data.warehouse_id)
+        )
+        products_to_count = [str(row[0]) for row in inv_result.fetchall()]
+
+    items_added = 0
+    for pid in products_to_count:
+        inv = await db.execute(
+            select(Inventory).where(
+                Inventory.product_id == pid,
+                Inventory.warehouse_id == data.warehouse_id,
+            ).limit(1)
+        )
+        inv_obj = inv.scalar_one_or_none()
+        if not inv_obj:
+            continue
+        item = CycleCountItem(
+            cycle_count_id=cc.id,
+            product_id=pid,
+            expected_quantity=inv_obj.available_quantity,
+        )
+        db.add(item)
+        items_added += 1
+
+    cc.total_items = items_added
+    await db.flush()
+    await db.refresh(cc)
+
+    return CycleCountResponse(
+        id=cc.id, count_number=cc.count_number,
+        warehouse_id=cc.warehouse_id, zone=cc.zone,
+        status=cc.status.value, scheduled_date=cc.scheduled_date,
+        counted_by=cc.counted_by, notes=cc.notes, total_items=cc.total_items,
+        counted_items=cc.counted_items, total_variance=cc.total_variance,
+        created_at=cc.created_at, completed_at=cc.completed_at,
+    )
+
+
+@router.get("/cycle-counts/{cc_id}", response_model=CycleCountResponse)
+async def get_cycle_count(
+    cc_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory:read")),
+):
+    result = await db.execute(select(CycleCount).where(CycleCount.id == cc_id))
+    cc = result.scalar_one_or_none()
+    if not cc:
+        raise HTTPException(status_code=404, detail="Cycle count not found")
+
+    wh = await db.execute(select(Warehouse).where(Warehouse.id == cc.warehouse_id))
+    wh_obj = wh.scalar_one_or_none()
+
+    items_result = await db.execute(
+        select(CycleCountItem).where(CycleCountItem.cycle_count_id == cc_id)
+    )
+    items = []
+    for item in items_result.scalars().all():
+        prod = await db.execute(select(Product).where(Product.id == item.product_id))
+        p = prod.scalar_one_or_none()
+        items.append(CycleCountItemResponse(
+            id=item.id, product_id=item.product_id,
+            product_name=p.name if p else None, product_sku=p.sku if p else None,
+            expected_quantity=item.expected_quantity,
+            counted_quantity=item.counted_quantity,
+            variance=item.variance, notes=item.notes,
+            counted_at=item.counted_at,
+        ))
+
+    return CycleCountResponse(
+        id=cc.id, count_number=cc.count_number,
+        warehouse_id=cc.warehouse_id, warehouse_name=wh_obj.name if wh_obj else None,
+        zone=cc.zone, status=cc.status.value, scheduled_date=cc.scheduled_date,
+        counted_by=cc.counted_by, notes=cc.notes, total_items=cc.total_items,
+        counted_items=cc.counted_items, total_variance=cc.total_variance,
+        created_at=cc.created_at, completed_at=cc.completed_at,
+        items=items,
+    )
+
+
+@router.put("/cycle-counts/{cc_id}/items/{item_id}")
+async def update_cycle_count_item(
+    cc_id: str,
+    item_id: str,
+    data: CycleCountItemUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory:write")),
+):
+    item_result = await db.execute(
+        select(CycleCountItem).where(
+            CycleCountItem.id == item_id,
+            CycleCountItem.cycle_count_id == cc_id,
+        )
+    )
+    item = item_result.scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=404, detail="Cycle count item not found")
+
+    item.counted_quantity = data.counted_quantity
+    item.variance = data.counted_quantity - item.expected_quantity
+    item.notes = data.notes
+    item.counted_at = datetime.now(timezone.utc)
+    await db.flush()
+
+    # Update parent count stats
+    cc_result = await db.execute(select(CycleCount).where(CycleCount.id == cc_id))
+    cc = cc_result.scalar_one()
+    counted = await db.execute(
+        select(func.count(CycleCountItem.id)).where(
+            CycleCountItem.cycle_count_id == cc_id,
+            CycleCountItem.counted_quantity.isnot(None),
+        )
+    )
+    variance_total = await db.execute(
+        select(func.coalesce(func.sum(func.abs(CycleCountItem.variance)), 0)).where(
+            CycleCountItem.cycle_count_id == cc_id,
+        )
+    )
+    cc.counted_items = counted.scalar()
+    cc.total_variance = float(variance_total.scalar() or 0)
+    await db.flush()
+
+    return {"message": "Count updated", "variance": item.variance}
+
+
+@router.post("/cycle-counts/{cc_id}/complete")
+async def complete_cycle_count(
+    cc_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory:write")),
+):
+    result = await db.execute(
+        select(CycleCount).where(CycleCount.id == cc_id)
+    )
+    cc = result.scalar_one_or_none()
+    if not cc:
+        raise HTTPException(status_code=404, detail="Cycle count not found")
+
+    if cc.status != CycleCountStatus.IN_PROGRESS:
+        raise HTTPException(status_code=400, detail="Cycle count must be in_progress to complete")
+
+    cc.status = CycleCountStatus.COMPLETED
+    cc.completed_at = datetime.now(timezone.utc)
+    cc.counted_by = current_user.id
+
+    # Apply adjustments: update inventory based on variances
+    items_result = await db.execute(
+        select(CycleCountItem).where(CycleCountItem.cycle_count_id == cc_id)
+    )
+    adjustments_made = 0
+    for item in items_result.scalars().all():
+        if item.counted_quantity is None:
+            continue
+        if item.variance == 0:
+            continue
+
+        inv = await db.execute(
+            select(Inventory).where(
+                Inventory.product_id == item.product_id,
+                Inventory.warehouse_id == cc.warehouse_id,
+            ).limit(1)
+        )
+        inv_obj = inv.scalar_one_or_none()
+        if not inv_obj:
+            continue
+
+        delta = item.counted_quantity - item.expected_quantity
+        inv_obj.quantity += delta
+        inv_obj.available_quantity += delta
+
+        movement = StockMovement(
+            product_id=item.product_id,
+            warehouse_id=cc.warehouse_id,
+            movement_type=MovementType.ADJUSTMENT,
+            quantity=delta,
+            reference_type="cycle_count",
+            reference_id=cc.id,
+            notes=f"Cycle count adjustment: expected {item.expected_quantity}, counted {item.counted_quantity}",
+            created_by=current_user.id,
+        )
+        db.add(movement)
+        adjustments_made += 1
+
+    await db.flush()
+    return {
+        "message": "Cycle count completed",
+        "items_counted": cc.counted_items,
+        "total_variance": cc.total_variance,
+        "adjustments_made": adjustments_made,
+    }
+
+
+@router.post("/cycle-counts/{cc_id}/start")
+async def start_cycle_count(
+    cc_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory:write")),
+):
+    result = await db.execute(select(CycleCount).where(CycleCount.id == cc_id))
+    cc = result.scalar_one_or_none()
+    if not cc:
+        raise HTTPException(status_code=404, detail="Cycle count not found")
+    if cc.status != CycleCountStatus.DRAFT:
+        raise HTTPException(status_code=400, detail="Can only start draft cycle counts")
+
+    cc.status = CycleCountStatus.IN_PROGRESS
+    cc.counted_by = current_user.id
+    await db.flush()
+    return {"message": "Cycle count started", "status": cc.status.value}

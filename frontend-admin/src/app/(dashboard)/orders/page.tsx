@@ -16,8 +16,8 @@ export default function OrdersPage() {
   const [selectedOrder, setSelectedOrder] = useState<any>(null)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['pos-orders', page, statusFilter],
-    queryFn: () => posAPI.orders.list({ page, size: 20, status: statusFilter || undefined }).then((r) => r.data),
+    queryKey: ['pos-orders', page, statusFilter, search],
+    queryFn: () => posAPI.orders.list({ page, size: 20, status: statusFilter || undefined, search: search || undefined }).then((r) => r.data),
   })
 
   const cancelMutation = useMutation({
@@ -38,8 +38,8 @@ export default function OrdersPage() {
       <div className="flex gap-4">
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by order # or customer..." className="w-full pl-10 pr-4 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+          <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+            placeholder="Search by order #, customer name, or mobile..." className="w-full pl-10 pr-4 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
         </div>
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
           className="px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none">
@@ -75,7 +75,10 @@ export default function OrdersPage() {
                 data?.items?.map((order: any) => (
                   <tr key={order.id} className="border-b hover:bg-gray-50">
                     <td className="px-4 py-3 font-mono text-xs">{order.order_number}</td>
-                    <td className="px-4 py-3">{order.customer_name || 'Walk-in'}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium">{order.customer_name || 'Walk-in'}</div>
+                      {order.customer_phone && <div className="text-xs text-gray-400">{order.customer_phone}</div>}
+                    </td>
                     <td className="px-4 py-3 text-xs capitalize">{order.order_type}</td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
@@ -142,6 +145,14 @@ export default function OrdersPage() {
                 <div><span className="text-gray-500">Total:</span> <span className="font-bold">{formatCurrency(selectedOrder.total_amount)}</span></div>
                 <div><span className="text-gray-500">Date:</span> <span>{formatDate(selectedOrder.created_at)}</span></div>
               </div>
+              {(selectedOrder.customer_phone || selectedOrder.customer_email || selectedOrder.customer_address) && (
+                <div className="border-t pt-3 text-sm space-y-1">
+                  {selectedOrder.customer_phone && <div><span className="text-gray-500">Phone:</span> <span className="font-medium">{selectedOrder.customer_phone}</span></div>}
+                  {selectedOrder.customer_email && <div><span className="text-gray-500">Email:</span> <span className="font-medium">{selectedOrder.customer_email}</span></div>}
+                  {selectedOrder.customer_address && <div><span className="text-gray-500">Address:</span> <span className="font-medium">{selectedOrder.customer_address}</span></div>}
+                  {selectedOrder.customer_notes && <div><span className="text-gray-500">Notes:</span> <span>{selectedOrder.customer_notes}</span></div>}
+                </div>
+              )}
               {selectedOrder.items && selectedOrder.items.length > 0 && (
                 <div>
                   <h4 className="font-medium text-sm text-gray-700 mb-2">Items</h4>

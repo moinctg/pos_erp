@@ -1,5 +1,5 @@
-import uuid
-from datetime import datetime, date, timezone
+﻿import uuid
+from datetime import datetime, timezone
 from sqlalchemy import Column, String, Boolean, DateTime, Date, Float, Integer, Text, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
@@ -49,6 +49,8 @@ class Member(Base):
 
     referral_by = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=True)
     referred_count = Column(Integer, default=0)
+    referral_code = Column(String(20), unique=True, nullable=True, index=True)
+    auto_renewal_enabled = Column(Boolean, default=False)
 
     bank_name = Column(String(255), nullable=True)
     bank_account_name = Column(String(255), nullable=True)
@@ -56,7 +58,7 @@ class Member(Base):
     bkash_number = Column(String(20), nullable=True)
     nagad_number = Column(String(20), nullable=True)
 
-    status = Column(SAEnum(MembershipStatus), default=MembershipStatus.PENDING)
+    status = Column(SAEnum(MembershipStatus, values_callable=lambda x: [e.value for e in x]), default=MembershipStatus.PENDING)
     credit_limit = Column(Float, default=0.0)
     credit_balance = Column(Float, default=0.0)
     monthly_contribution = Column(Float, default=0.0)
@@ -107,6 +109,37 @@ class MemberContribution(Base):
     notes = Column(Text, nullable=True)
 
     member = relationship("Member", back_populates="contributions")
+
+
+class MemberPointsLog(Base):
+    __tablename__ = "member_points_logs"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=False, index=True)
+    points = Column(Integer, nullable=False)
+    type = Column(String(20), nullable=False)
+    reason = Column(String(500), nullable=False)
+    reference_id = Column(String(100), nullable=True)
+    created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    member = relationship("Member", backref="points_logs")
+
+
+class MemberCreditLog(Base):
+    __tablename__ = "member_credit_logs"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=False, index=True)
+    previous_limit = Column(Float, nullable=True)
+    new_limit = Column(Float, nullable=False)
+    previous_balance = Column(Float, nullable=True)
+    new_balance = Column(Float, nullable=True)
+    reason = Column(String(500), nullable=False)
+    created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    member = relationship("Member", backref="credit_logs")
 
 
 class MemberCard(Base):

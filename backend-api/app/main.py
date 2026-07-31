@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -18,7 +19,8 @@ from app.core.exceptions import (
     unhandled_exception_handler,
 )
 from app.core.middleware import SecurityHeadersMiddleware, RequestLoggingMiddleware
-from app.api.endpoints import auth, members, products, pos, vendors, dashboard, accounting, inventory, purchases, delivery, crm, orders, subscriptions, tracking, companies, budgets, insights, marketing, sso, currency, edi, soc2, monthly_obligation, ecommerce, coupons, payments, users, reports, addresses, settings as settings_ep, ws
+from app.api.endpoints import auth, members, products, pos, vendors, dashboard, accounting, inventory, purchases, delivery, crm, orders, subscriptions, tracking, companies, budgets, insights, marketing, sso, currency, edi, soc2, monthly_obligation, ecommerce, coupons, payments, users, reports, addresses, settings as settings_ep, ws, permissions, hr, promotions, backups
+from app.services import backup_service
 
 
 setup_logging(settings.LOG_LEVEL)
@@ -43,7 +45,16 @@ async def lifespan(app: FastAPI):
             logger.warning(f"Sentry init failed: {e}")
     await init_db()
     logger.info("Database initialized")
+    backup_task = None
+    if settings.BACKUP_ENABLED:
+        backup_task = asyncio.create_task(backup_service.auto_backup_loop())
     yield
+    if backup_task:
+        backup_task.cancel()
+        try:
+            await backup_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -102,6 +113,10 @@ app.include_router(users.router, prefix=settings.API_V1_STR)
 app.include_router(reports.router, prefix=settings.API_V1_STR)
 app.include_router(addresses.router, prefix=settings.API_V1_STR)
 app.include_router(settings_ep.router, prefix=settings.API_V1_STR)
+app.include_router(permissions.router, prefix=settings.API_V1_STR)
+app.include_router(hr.router, prefix=settings.API_V1_STR)
+app.include_router(promotions.router, prefix=settings.API_V1_STR)
+app.include_router(backups.router, prefix=settings.API_V1_STR)
 app.include_router(ws.router)
 
 

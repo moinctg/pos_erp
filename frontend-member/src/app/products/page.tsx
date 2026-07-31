@@ -32,6 +32,7 @@ export default function ProductsPage() {
     setLoading(true)
     try {
       const params: any = { page, size: 24, sort }
+      if (search.trim()) params.search = search.trim()
       if (selectedCategory) params.category_id = selectedCategory
       const res = await storeAPI.products.list(params)
       const data = res.data

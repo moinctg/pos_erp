@@ -118,7 +118,7 @@ class ProductCreate(BaseModel):
     width: Optional[float] = Field(default=None, ge=0)
     height: Optional[float] = Field(default=None, ge=0)
     dimension_unit: Optional[str] = None
-    hs_code: Optional[str] = Field(default=None, max_length=20)
+    hs_code: Optional[str] = Field(default=None, max_length=50)
     origin_country: Optional[str] = Field(default=None, max_length=100)
     shelf_life_days: Optional[int] = Field(default=None, ge=0)
     storage_instructions: Optional[str] = None
@@ -126,6 +126,7 @@ class ProductCreate(BaseModel):
     ingredients: Optional[str] = None
     barcode_type: Optional[str] = Field(default="EAN13", max_length=20)
     moq: int = Field(default=1, ge=0)
+    is_active: bool = True
     meta_title: Optional[str] = Field(default=None, max_length=200)
     meta_description: Optional[str] = Field(default=None, max_length=500)
     tags: Optional[str] = None
@@ -182,7 +183,7 @@ class ProductUpdate(BaseModel):
     width: Optional[float] = Field(default=None, ge=0)
     height: Optional[float] = Field(default=None, ge=0)
     dimension_unit: Optional[str] = None
-    hs_code: Optional[str] = Field(default=None, max_length=20)
+    hs_code: Optional[str] = Field(default=None, max_length=50)
     origin_country: Optional[str] = Field(default=None, max_length=100)
     shelf_life_days: Optional[int] = Field(default=None, ge=0)
     storage_instructions: Optional[str] = None
@@ -317,3 +318,86 @@ class VariantResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class VariantMatrixCreate(BaseModel):
+    attributes: dict[str, list[str]]
+    base_selling_price: float = 0.0
+    base_purchase_price: float = 0.0
+    base_member_price: Optional[float] = None
+    price_adjustments: Optional[dict[str, dict[str, float]]] = None
+
+
+class VariantMatrixResponse(BaseModel):
+    created: int
+    variants: list
+
+
+class ProductUOMCreate(BaseModel):
+    uom_id: str
+    factor: float = 1.0
+    is_base: bool = False
+    is_purchase_uom: bool = False
+    selling_price: float = 0.0
+
+
+class ProductUOMResponse(BaseModel):
+    id: UUID
+    product_id: UUID
+    uom_id: UUID
+    uom_name: Optional[str] = None
+    uom_short: Optional[str] = None
+    factor: float
+    is_base: bool
+    is_purchase_uom: bool
+    selling_price: float
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class BulkPriceItem(BaseModel):
+    sku: str
+    selling_price: Optional[float] = None
+    purchase_price: Optional[float] = None
+    member_price: Optional[float] = None
+    wholesale_price: Optional[float] = None
+
+
+class BulkPriceUpdateRequest(BaseModel):
+    items: list[BulkPriceItem]
+
+
+class BulkPriceUpdateResponse(BaseModel):
+    updated: int
+    failed: list
+
+
+class BOMCreate(BaseModel):
+    component_id: str
+    quantity: float = 1.0
+    wastage_percent: float = 0.0
+    notes: Optional[str] = None
+
+
+class BOMResponse(BaseModel):
+    id: UUID
+    product_id: UUID
+    component_id: UUID
+    component_name: Optional[str] = None
+    component_sku: Optional[str] = None
+    quantity: float
+    wastage_percent: float
+    notes: Optional[str] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class BOMCheckResponse(BaseModel):
+    product_id: str
+    product_name: str
+    product_sku: str
+    can_make: int
+    limiting_component: Optional[str] = None
+    components: list

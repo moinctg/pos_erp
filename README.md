@@ -243,6 +243,103 @@ docker exec pos_erp_api python scripts/init_and_seed.py
 
 ---
 
+## Data Backup & Restore
+
+Automatic, continuous backup for **both the POS ERP and eCommerce systems** (they share one PostgreSQL database, so a backup covers everything).
+
+### How backups work
+
+| Mode | Trigger | When |
+|------|---------|------|
+| **Scheduled** | `BACKUP_INTERVAL_HOURS` (default `6`) | A full backup is written every N hours |
+| **On-write** | `BACKUP_ON_MUTATION` (default `true`) | Any write request (POST/PUT/PATCH/DELETE by any user) marks data as changed; a full backup is written once the debounce window (`BACKUP_MUTATION_DEBOUNCE_MINUTES`, default `30`) has passed since the last backup |
+| **Manual** | Any logged-in user with `backup:write` permission calls `POST /backups` | On demand |
+| **Retention** | `BACKUP_RETENTION_DAYS` (default `30`) | Old backups are auto-deleted (see cleanup) |
+
+### Backup path
+
+The backup directory is configurable via `BACKUP_PATH`:
+
+- **Docker (dev):** `../backups` is bind-mounted from the host to `/app/backups` inside the container → files appear in the repo `backups/` folder.
+- **Docker (prod):** a named `backup_data` volume is mounted at `/app/backups`.
+- **Local dev:** `backups/` relative to the backend working directory (configurable).
+
+Backup files follow the naming convention `pos_erp_<scope>_backup_<timestamp>.<ext>`, where `<scope>` is `full`, `pos`, or `ecommerce`.
+
+**Formats:**
+- **`pg_dump` custom format (`.dump`)** — used when `pg_dump`/`pg_restore` are available (installed in the backend Docker image). Full PostgreSQL dump, supports automated restore.
+- **Gzipped JSON fallback (`.json.gz`)** — used when `pg_dump` is not installed. Row-level dump of every table (or the scoped tables). Archival/download only; not auto-restorable.
+
+### Backup API
+
+All endpoints are under `/api/v1` and require a JWT token. Permissions: `backup:read`, `backup:write`, `backup:restore`, `backup:delete` (granted to **admin** and **manager** by default; any user can be granted access via the RBAC permission matrix).
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/backups` | List all backups (name, size, scope, created_at, format) |
+| GET | `/backups/status` | Backup config, last backup, disk usage, mutation counter |
+| POST | `/backups` | Create a backup. Body: `{"scope": "full"\|"pos"\|"ecommerce", "reason": "manual"}` |
+| GET | `/backups/{name}/download` | Download a backup file |
+| POST | `/backups/restore` | Restore a `.dump` backup. Body: `{"filename": "pos_erp_full_backup_....dump"}` |
+| POST | `/backups/cleanup` | Run retention cleanup now |
+| DELETE | `/backups/{name}` | Delete a single backup |
+
+### Example usage
+
+```bash
+# Login to get a token
+TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"Admin@123"}' | python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+
+# Create a full backup (any user with backup:write)
+curl -X POST http://localhost:8000/api/v1/backups \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"scope":"full","reason":"manual"}'
+
+# List backups
+curl http://localhost:8000/api/v1/backups -H "Authorization: Bearer $TOKEN"
+
+# Backup status
+curl http://localhost:8000/api/v1/backups/status -H "Authorization: Bearer $TOKEN"
+
+# Download the latest backup
+curl -OJ http://localhost:8000/api/v1/backups/pos_erp_full_backup_YYYYMMDD_HHMMSS.dump/download \
+  -H "Authorization: Bearer $TOKEN"
+
+# Restore (DANGEROUS — overwrites current data, admin only)
+curl -X POST http://localhost:8000/api/v1/backups/restore \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"filename":"pos_erp_full_backup_YYYYMMDD_HHMMSS.dump"}'
+```
+
+### Configuration (.env)
+
+```bash
+BACKUP_ENABLED=true
+BACKUP_PATH=backups            # docker: /app/backups
+BACKUP_INTERVAL_HOURS=6        # scheduled full backup interval
+BACKUP_ON_MUTATION=true        # backup after user write activity
+BACKUP_MUTATION_DEBOUNCE_MINUTES=30
+BACKUP_RETENTION_DAYS=30       # auto-delete older backups
+BACKUP_AUTO_CLEANUP=true
+BACKUP_CLEANUP_INTERVAL_HOURS=24
+BACKUP_VERIFY_PG_TOOLS=true
+```
+
+### Implementation notes
+
+- Backup engine: `backend-api/app/services/backup_service.py`
+- API routes: `backend-api/app/api/endpoints/backups.py`
+- Scheduler runs inside the FastAPI lifespan (`app/main.py`) and wakes every minute.
+- Every write request increments a mutation counter in `app/core/middleware.py`; the scheduler uses it to decide when a post-write backup is due.
+- Backup creation/restore are audit-logged (`audit_logs` table).
+- Backup files are excluded from Git (`.gitignore`).
+
+---
+
 ## API Endpoints (100+)
 
 ### Authentication (`/api/v1/auth`)
@@ -278,6 +375,10 @@ docker exec pos_erp_api python scripts/init_and_seed.py
 | GET | `/members/me` | Get current member profile |
 | PUT | `/members/me` | Update current member profile |
 | GET | `/members/me/contributions` | Get own contributions |
+| **POST** | **`/members/{id}/points`** | **Add/remove loyalty points with reason (audit logged)** |
+| **GET** | **`/members/{id}/points/logs`** | **Paginated points adjustment history** |
+| **PUT** | **`/members/{id}/credit`** | **Update credit limit/balance with reason (audit logged)** |
+| **GET** | **`/members/{id}/credit/logs`** | **Paginated credit change history** |
 
 ### Monthly Obligation (`/api/v1/members/monthly-obligation`)
 | Method | Path | Description |
@@ -287,7 +388,7 @@ docker exec pos_erp_api python scripts/init_and_seed.py
 | GET | `/members/monthly-obligation/summary` | Obligation summary stats |
 | POST | `/members/monthly-obligation/waive/{obligation_id}` | Waive an obligation |
 | GET | `/members/monthly-obligation/non-compliant` | List non-compliant members |
-| POST | `/members/monthly-obligation/set-minimum` | Set minimum purchase amount |
+| POST | `/members/monthly-obligation/set-minimum` | Set minimum purchase amount (persistent via system_settings, default ৳100) |
 
 ### Products (`/api/v1/products`)
 | Method | Path | Description |
@@ -379,6 +480,8 @@ docker exec pos_erp_api python scripts/init_and_seed.py
 | POST | `/orders/` | Create order |
 | GET | `/orders/{id}` | Get order details |
 | GET | `/orders/track` | Track order (order number + phone) |
+| **POST** | **`/orders/{id}/cancel`** | **Cancel pending/confirmed order (stock restoral, audit log)** |
+| **POST** | **`/orders/{id}/reorder`** | **Re-create order from completed order (one-click reorder)** |
 
 ### Payments (`/api/v1/payments`)
 | Method | Path | Description |
@@ -400,12 +503,14 @@ docker exec pos_erp_api python scripts/init_and_seed.py
 ### eCommerce (`/api/v1/ecommerce`) — Public (no auth)
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/ecommerce/products` | Public product listing |
+| GET | `/ecommerce/products` | Public product listing (sort, min_price, max_price, rating) |
+| **GET** | **`/ecommerce/products/suggest`** | **Live search autocomplete (2+ chars)** |
 | GET | `/ecommerce/products/{id}` | Single product details |
 | GET | `/ecommerce/products/{id}/related` | Related products |
 | GET | `/ecommerce/categories` | Category list |
-| POST | `/ecommerce/checkout` | Guest checkout |
+| POST | `/ecommerce/checkout` | Guest checkout (COD, bkash, nagad, rocket, sslcommerz, credit) |
 | GET | `/ecommerce/reviews/{product_id}` | Product reviews |
+| **POST** | **`/ecommerce/back-in-stock/{product_id}`** | **Notify me when back in stock** |
 | GET | `/ecommerce/members/{member_id}/profile` | Public member profile |
 
 ### eCommerce (`/api/v1/ecommerce`) — Member Auth
@@ -603,12 +708,32 @@ docker exec pos_erp_api python scripts/init_and_seed.py
 | PUT | `/settings/printers/{id}` | Update printer config |
 | DELETE | `/settings/printers/{id}` | Delete printer config |
 
+### Backups (`/api/v1/backups`)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/backups` | List all backups |
+| GET | `/backups/status` | Backup config + last backup status |
+| POST | `/backups` | Create a backup (full/pos/ecommerce) |
+| GET | `/backups/{name}/download` | Download a backup file |
+| POST | `/backups/restore` | Restore database from a `.dump` backup |
+| POST | `/backups/cleanup` | Run retention cleanup now |
+| DELETE | `/backups/{name}` | Delete a single backup |
+
 ### Insights (`/api/v1/insights`)
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/insights/customer-360/{member_id}` | Customer 360 view |
 | GET | `/insights/recommendations/{member_id}` | Product recommendations |
 | GET | `/insights/dynamic-pricing/{product_id}` | Dynamic pricing |
+
+### Permissions (`/api/v1/permissions`) — Dynamic RBAC
+| Method | Path | Description |
+|--------|------|-------------|
+| **GET** | **`/permissions/modules`** | **List all modules with available actions (add/edit/delete/view)** |
+| **GET** | **`/permissions/roles`** | **List all roles and their current permissions** |
+| **GET** | **`/permissions/roles/{role}`** | **Get specific role permissions (JSONB)** |
+| **PUT** | **`/permissions/roles/{role}`** | **Update role permissions (custom matrix)** |
+| **DELETE** | **`/permissions/roles/{role}`** | **Reset role to hardcoded defaults** |
 
 ### Users (`/api/v1/users`)
 | Method | Path | Description |
@@ -641,12 +766,12 @@ docker exec pos_erp_api python scripts/init_and_seed.py
 
 ---
 
-## Database Models (52 tables)
+## Database Models (55 tables)
 
 | Module | Tables |
 |--------|--------|
-| **Users & Auth** | `users`, `oauth_connections` |
-| **Members** | `members`, `member_family`, `member_contributions`, `member_cards` |
+| **Users & Auth** | `users`, `oauth_connections`, **`role_permissions`** |
+| **Members** | `members`, `member_family`, `member_contributions`, `member_cards`, **`member_points_logs`**, **`member_credit_logs`** |
 | **Products** | `categories`, `subcategories`, `brands`, `units`, `products`, `product_variants` |
 | **Inventory** | `warehouses`, `inventory`, `batches`, `stock_movements` |
 | **Purchases** | `purchase_orders`, `purchase_order_items`, `purchase_receipts` |
@@ -673,7 +798,7 @@ docker exec pos_erp_api python scripts/init_and_seed.py
 
 ---
 
-## Frontend Admin Routes (29 pages)
+## Frontend Admin Routes (30 pages)
 
 | Route | Page |
 |-------|------|
@@ -688,12 +813,14 @@ docker exec pos_erp_api python scripts/init_and_seed.py
 | `/vendors` | Vendor CRUD with ratings, bank/tax info, credit limits |
 | `/accounting` | Double-entry: overview, journal, accounts, trial balance, ledger, cashbook |
 | `/members` | Member management: list, create, approve, credit, contributions |
-| `/members/[id]` | Member detail: profile, card preview, orders, contributions |
+| `/members/[id]` | **Member detail: points management (add/remove), credit limit management, audit logs** |
 | `/members/[id]/card` | Printable member ID card with QR code |
 | `/members/apply` | Member application form with photo upload |
 | `/delivery` | Delivery management: assign, track, monitor |
 | `/reports` | 9-tab reporting: overview, sales, products, categories, members, inventory, purchases, P&L, cashier |
 | `/settings` | System settings: company, POS config, printers, barcode labels |
+| **`/settings/permissions`** | **Role-based permission matrix: module-action toggles, save/reset** |
+| **`/backups`** | **Data backup & restore: create (full/pos/ecommerce), download, restore, retention cleanup** |
 | `/users` | Staff user management with roles |
 | `/coupons` | Coupon/discount code management |
 | `/marketing` | Drip campaign automation |
@@ -707,7 +834,7 @@ docker exec pos_erp_api python scripts/init_and_seed.py
 | `/companies` | Multi-company management |
 | `/budgets` | Budget planning and variance analysis |
 
-## Frontend Member Routes (24 pages)
+## Frontend Member Routes (31 pages)
 
 | Route | Page |
 |-------|------|
@@ -717,12 +844,12 @@ docker exec pos_erp_api python scripts/init_and_seed.py
 | `/customer/login` | Guest/customer login |
 | `/customer/register` | Guest/customer registration |
 | `/products` | Product catalog with filter, search, sort |
-| `/products/[id]` | Product detail: images, pricing, reviews, related |
+| `/products/[id]` | Product detail: images, pricing, **Buy Now**, reviews, related |
 | `/categories` | Category listing |
-| `/cart` | Shopping cart with coupon |
-| `/checkout` | Checkout: delivery, address, payment |
-| `/orders` | Order history |
-| `/orders/[id]` | Order detail with timeline |
+| `/cart` | Shopping cart with coupon (quantity +/- , remove, **COD support**) |
+| `/checkout` | Checkout: delivery method, **delivery area checker + EDD**, address, **COD payment**, payment |
+| `/orders` | Order history with **cancel (pending/confirmed)** and **reorder (completed)** buttons |
+| `/orders/[id]` | Order detail with timeline, **cancel/reorder actions** |
 | `/orders/[id]/invoice` | Printable invoice |
 | `/account` | Account dashboard |
 | `/addresses` | Address book |
@@ -735,6 +862,11 @@ docker exec pos_erp_api python scripts/init_and_seed.py
 | `/payment/success` | Payment success |
 | `/payment/fail` | Payment failure |
 | `/payment/cancel` | Payment cancellation |
+| **`/about`** | **About company: mission, values, feature cards** |
+| **`/contact`** | **Contact: form, WhatsApp, address/phone/email** |
+| **`/faq`** | **FAQ: searchable accordion (ordering, payment, delivery, returns, etc.)** |
+| **`/privacy`** | **Privacy policy** |
+| **`/terms`** | **Terms & conditions** |
 
 ---
 
@@ -800,7 +932,414 @@ pos_erp/
 
 ---
 
-## Local Development
+---
+
+## Module Improvement Recommendations (Pre-Deployment)
+
+Comprehensive gap analysis against **SAP S/4HANA**, **Odoo 17**, **ERPNext v15**, and **Oracle Cloud ERP**.  
+Each module shows: ✅ Already Implemented → 🔶 Enterprise Enhancements Available.
+
+---
+
+### 1. VENDORS / SUPPLIER MANAGEMENT
+
+**✅ Already Built:**
+- Full CRUD with vendor code, company name, contact person, phone/alt/email/website/fax
+- Enterprise fields: trade license, TIN, BIN, VAT number, bank details (name/account/routing)
+- Payment terms, credit limit, due balance tracking
+- Quality/delivery/price/communication ratings with overall score
+- Vendor products table (supplier_sku, price, lead_time, is_preferred)
+- Vendor scorecard API, vendor performance dashboard
+- Supplier comparison engine (weighted scoring)
+
+**🔶 Enterprise Enhancements (SAP/Odoo/ERPNext):**
+
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| **Vendor Portal** — vendor logs in, views POs, submits invoices, tracks payments | SAP Supplier Portal | Odoo Vendor Portal | ERPNext Supplier Portal | Oracle SCM | **P1** |
+| **Purchase Contracts / Blanket Agreements** — quarterly/yearly rate contracts with release orders | SAP Contract Mgmt | Odoo Purchase Agreement | ERPNext Blanket Order | Oracle Procurement | **P1** |
+| **RFQ / Tender Management** — send RFQ to multiple vendors, collect quotes, auto-select best | SAP RFQ | Odoo RFQ | ERPNext Supplier Quotation | Oracle Sourcing | **P2** |
+| **Vendor Document Management** — upload/store contracts, trade licenses, insurance certs | SAP DMS | Odoo Documents | ERPNext Document | Oracle WebCenter | **P2** |
+| **Vendor Self-Registration** — vendor applies to become supplier via public form | SAP Supplier Lifecycle | Odoo Vendor Portal | — | Oracle Supplier Portal | **P2** |
+| **Purchase History Timeline** — per-vendor interactive timeline of all POs, GRNs, invoices, payments | SAP MM History | Odoo Partner Ledger | ERPNext Purchase Analytics | Oracle Procurement | **P2** |
+| **Vendor Category / Approval Status** — classify vendors (approved/blacklisted/under-review), approval workflow | SAP Vendor Mgmt | Odoo Vendor Blacklist | ERPNext Supplier Status | Oracle Supplier | **P1** |
+| **Debit / Credit Note** — handle returns from vendor with financial adjustment | SAP MM | Odoo Vendor Credit Note | ERPNext Purchase Return | Oracle Payables | **P1** |
+| **Multi-Company Vendor Sharing** — share vendor across subsidiaries with local settings | SAP BP | Odoo Multi-Company | ERPNext Group Company | Oracle Trading Community | **P3** |
+
+---
+
+### 2. PRODUCT MANAGEMENT
+
+**✅ Already Built:**
+- Full CRUD with SKU, barcode, name, slug, description, product_type
+- Category tree hierarchy (parent_id) with image, icon, color, SEO meta
+- Subcategories, Brands, Units (all with CRUD)
+- Multi-pricing: purchase_price, selling_price, wholesale_price, member_price
+- Discount %, Tax %, VAT amount
+- Reorder point/quantity, min/max stock level
+- Batch/expiry/serial flags (has_expiry, has_serial, has_batch)
+- Product images (multiple), weight, dimensions, HS code, origin country
+- Shelf life, storage instructions, nutritional info, ingredients
+- Barcode type, MOQ, SEO meta tags, tags, is_featured, is_digital
+- CSV bulk import, barcode lookup
+- Product variants (attribute1/2/3 name+value, own SKU/barcode/pricing)
+- Auto-SKU generation
+
+**🔶 Enterprise Enhancements (SAP/Odoo/ERPNext):**
+
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| **Variant Matrix Editor** — bulk generate variant combinations (size×color) with auto SKU | SAP VC | Odoo Product Variants | ERPNext Item Variant | Oracle Configurator | **P1** |
+| **BOM / Kit / Assembly Products** — composite products that auto-deduct component stock on sale | SAP BOM | Odoo BOM | ERPNext BOM | Oracle BOM | **P1** |
+| **Bulk Price Update** — upload Excel with SKU → new price mapping, schedule price changes | SAP Condition | Odoo Price Lists | ERPNext Price Update | Oracle Pricing | **P2** |
+| **Barcode Label Printing** — configurable label templates (ZPL/DYMO), print from product page | SAP Label | Odoo Barcode | ERPNext Print Format | Oracle WMS | **P2** |
+| **Product Supplier/Price History** — track supplier price changes over time, negotiate better | SAP Info Record | Odoo Product Supplier | ERPNext Purchase Analytics | Oracle Procurement | **P2** |
+| **Product Bundle / Pack** — sell multiple products as a bundle with discount allocation | SAP VC | Odoo Bundle | ERPNext Pack Item | Oracle CPQ | **P2** |
+| **Alternative / Substitute Products** — suggest alternatives when product out of stock | SAP Material Substitution | Odoo Alternative | ERPNext Alternative Item | Oracle | **P2** |
+| **Customer-Specific Pricing** — set special price per customer/member group | SAP Customer Price | Odoo Pricelist | ERPNext Price List | Oracle Customer Pricing | **P1** |
+| **Promotional Pricing (time-based)** — flash sale / BOGO / discount schedule per product | SAP Promotions | Odoo Coupon | ERPNext Promotional Scheme | Oracle Promotions | **P2** |
+| **Product Lifecycle Management** — stages: new → active → discontinued → obsolete | SAP PLM | Odoo Lifecycle | ERPNext End of Life | Oracle PLM | **P2** |
+| **Multi-UOM / UOM Conversion** — sell by piece but stock by carton, auto-convert | SAP Units | Odoo UOM | ERPNext UOM Conversion | Oracle UOM | **P1** |
+| **eCommerce Channel Integration** — publish/unpublish per channel, sync inventory across Amazon/Daraz | SAP Omnichannel | Odoo eCommerce | ERPNext Website Item | Oracle Commerce | **P3** |
+| **Product Approval Workflow** — draft → submitted → approved → published | SAP Workflow | Odoo Product Template | ERPNext DocShare | Oracle | **P2** |
+| **Gift Cards / Vouchers** — sell digital gift cards with unique codes | — | Odoo Gift Card | ERPNext Gift Card | Oracle | **P3** |
+
+---
+
+### 3. INVENTORY & WAREHOUSE MANAGEMENT
+
+**✅ Already Built:**
+- Multi-warehouse CRUD (name, code, location, capacity, contact, is_default)
+- Stock tracking with quantity, available_quantity, reserved_quantity, reorder_level
+- Bin location fields (aisle, shelf, bin) on inventory records
+- Stock movements: purchase, sale, return, adjustment, transfer, damage
+- Batch tracking (batch_number, mfg_date, expiry_date, quantity, supplier)
+- Low stock alerts, expiry alerts (critical/warning/notice)
+- ABC Pareto analysis (A=70%/B=20%/C=10%)
+- Physical count generation with adjustment workflow
+- Auto-reorder suggestions
+- Stock transfer between warehouses
+- Stock adjustments (positive/negative)
+
+**🔶 Enterprise Enhancements (SAP/Odoo/ERPNext):**
+
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| **Serial Number Tracking UI** — scan/assign/verify serials per product, full lifecycle trace | SAP Serial Nr | Odoo Serial | ERPNext Serial No | Oracle Serial | **P1** |
+| **Bin/Rack Location Management** — slot products to shelf/bin, print location labels, pick-path optimization | SAP WM | Odoo SLocation | ERPNext Warehouse | Oracle WMS | **P1** |
+| **Cycle Counting** — schedule cycle counts per zone (A-items weekly, B monthly, C quarterly) | SAP Cycle Count | Odoo Cycle Counts | ERPNext Stock Reconciliation | Oracle Cycle Count | **P1** |
+| **Transfer Order with In-Transit** — inter-warehouse transfer with in-transit status, track shipment | SAP Stock Transport | Odoo Transfer | ERPNext Material Transfer | Oracle WMS | **P2** |
+| **Inventory Valuation (FIFO/LIFO/Weighted Avg)** — configure valuation method per product | SAP Valuation | Odoo Automated Valuation | ERPNext Valuation | Oracle Cost Mgmt | **P1** |
+| **Reserved Stock Visibility** — see promised but not yet delivered quantities in real time | SAP ATP | Odoo Reservations | ERPNext Projected Qty | Oracle ATP | **P1** |
+| **Pick / Pack / Ship Workflow** — wave picking, packing station, shipping manifest | SAP WM | Odoo Batch Transfer | ERPNext Pick List | Oracle WMS | **P2** |
+| **Replenishment Rules** — min/max/order-up-to, auto-generate transfer/PO | SAP Replenishment | Odoo Reordering Rules | ERPNext Reorder Level | Oracle Replenishment | **P2** |
+| **Stock Aging Report** — aged stock analysis (90+ days, 180+ days, slow-moving) | SAP Aging | Odoo Inventory Aging | ERPNext Item-wise History | Oracle | **P2** |
+| **Dropship Support** — PO directly to vendor, ship to customer, no warehouse receipt | SAP Drop Ship | Odoo Dropship | ERPNext Drop Ship | Oracle Dropship | **P2** |
+| **Multi-Warehouse Visibility per Product** — see stock across all warehouses in one screen | SAP MARD | Odoo Quant | ERPNext Bin Report | Oracle Inv | **P1** |
+| **Inventory Turns / KPI Dashboard** — turnover ratio, days of supply, dead stock | SAP Analytics | Odoo Inventory Dashboard | ERPNext Stock Analytics | Oracle BI | **P2** |
+
+---
+
+### 4. PURCHASING & PROCUREMENT
+
+**✅ Already Built:**
+- Full PO lifecycle: Draft → Submit → Pending → Approve → Approve → Partial Receive → Received
+- Auto PO number generation, goods receipt with GRN format
+- Partial receive support (PARTIALLY_RECEIVED status)
+- Cancel at any non-final stage
+- Auto-reorder: generate POs from low stock alerts
+- Purchase returns with stock reversal and vendor balance update
+- Supplier comparison engine (weighted scoring)
+- Vendor performance dashboard
+
+**🔶 Enterprise Enhancements (SAP/Odoo/ERPNext):**
+
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| **Landed Cost** — distribute freight, insurance, customs, handling across received items | SAP Landed Cost | Odoo Landed Cost | ERPNext Landed Cost | Oracle Landed Cost | **P1** |
+| **PDF PO Generation & Email** — generate professional PO PDF, email to vendor with template | SAP SmartForms | Odoo PDF | ERPNext Print Format | Oracle BIP | **P1** |
+| **Purchase Request / Requisition** — staff request → manager approve → auto-create PO | SAP PR | Odoo Purchase Requisition | ERPNext Material Request | Oracle Purchasing | **P2** |
+| **Blanket Purchase Agreements** — yearly rate contract with release orders against it | SAP Contract | Odoo Blanket Order | ERPNext Purchase Order | Oracle Contract | **P1** |
+| **3-Way Matching** — match PO + GRN + Invoice before vendor payment | SAP MM-IV | Odoo 3-Way Match | ERPNext Purchase Invoice | Oracle Payables | **P2** |
+| **Purchase Budget Control** — check PO against department budget before approval | SAP Budget | Odoo Purchase Budget | ERPNext Budget Control | Oracle Budget | **P2** |
+| **Request for Quotation (RFQ)** — send RFQ to multiple vendors, collect + compare quotes | SAP RFQ | Odoo RFQ | ERPNext Supplier Quotation | Oracle Sourcing | **P2** |
+| **Multi-Currency PO** — create PO in vendor's currency, auto-convert | SAP Foreign Currency | Odoo Multi-Currency | ERPNext Currency | Oracle | **P2** |
+| **Scheduled / Recurring Orders** — auto-PO for regular supplies (weekly/monthly) | SAP Scheduling Agreement | Odoo Reordering | ERPNext Subscription | Oracle | **P3** |
+| **Supplier Quality / Delivery Score** — automatic scoring based on GRN data | SAP QM | Odoo Vendor Dashboard | ERPNext Supplier Scorecard | Oracle Supplier | **P2** |
+| **Purchase Analytics Dashboard** — spend by vendor/category/month, budget vs actual | SAP Spend Analytics | Odoo Purchase Dashboard | ERPNext Purchase Analytics | Oracle BI | **P2** |
+| **Procurement Approval Workflow** — multi-level approval (department → finance → director) | SAP Workflow | Odoo Approval | ERPNext Workflow Engine | Oracle Approvals | **P1** |
+
+---
+
+### 5. POINT OF SALE (POS)
+
+**✅ Already Built:**
+- Session management (open/close with cash counts)
+- Barcode scanning, product search with debounced lookup
+- Cart management with quantity +/- , remove
+- Member lookup (phone search + auto-fill customer info: name, phone, email, address, birthday, gender)
+- Member pricing (member_price auto-applied)
+- Multi-payment: Cash, bKash, Nagad, Rocket, Card, Member Credit, Bangla QR
+- Split payment across multiple methods
+- Hold/Resume orders, recall held orders
+- Receipt/boucher printing (80mm thermal format)
+- Today's POS summary
+- Cash calculator with change calculation
+
+**🔶 Enterprise Enhancements (SAP/Odoo/ERPNext):**
+
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| **Offline Mode** — cache products/prices locally (IndexedDB), queue orders, sync when online | SAP Offline POS | Odoo IoT Box | — | Oracle Xstore | **P0** |
+| **Customer-Facing Display** — second screen showing running total, items, loyalty points | SAP POS | Odoo Customer Screen | ERPNext POS | Oracle POS | **P1** |
+| **Per-Line Discount Override** — cashier inputs custom discount % per line item | SAP Discount | Odoo POS Discount | ERPNext Discount | Oracle | **P1** |
+| **Product Images in Cart** — show product thumbnail next to each cart item | — | Odoo POS | ERPNext POS | Oracle | **P1** |
+| **Quick Keys / Favorites Grid** — configurable product shortcut buttons for fast checkout | SAP Favorites | Odoo POS Favorites | ERPNext POS | Oracle | **P1** |
+| **Kitchen Display Screen (KDS)** — real-time order display in kitchen, auto-deduct stock | — | Odoo KDS | ERPNext KDS | Oracle | **P2** |
+| **Customer Display / Rating Prompt** — after payment, prompt customer to rate service | — | Odoo POS | — | Oracle | **P2** |
+| **Multi-Store / Multi-Outlet** — switch between store outlets, separate cash drawers | SAP Store POS | Odoo Multi-Company | ERPNext Warehouse POS | Oracle | **P2** |
+| **Gift Card Issuance / Redemption** — sell and accept gift cards at POS | SAP Gift Card | Odoo Gift Card | ERPNext Gift Card | Oracle | **P2** |
+| **Cash Management** — cash in/out during shift (petty cash, cash pickup) | SAP Cash Mgmt | Odoo POS Cash | ERPNext POS | Oracle | **P2** |
+| **Discount Approval Workflow** — supervisor key/PIN for discounts > threshold | SAP Authorization | Odoo POS Manager | ERPNext Discount Approval | Oracle | **P2** |
+| **Loyalty Points Earn/Redeem at POS** — real-time points calculation and redemption | SAP Loyalty | Odoo Loyalty | ERPNext Loyalty | Oracle | **P1** |
+| **Customer Queue Management** — virtual queue, ticket system for peak hours | — | — | — | Oracle | **P3** |
+| **Multi-Tender per Order** — already built via split payment, document better | — | — | — | — | **Done** |
+
+---
+
+### 6. ORDERS & SALES
+
+**✅ Already Built:**
+- Order creation from POS and eCommerce
+- Order tracking by order number + phone (no login)
+- Status flow: pending → confirmed → packing → delivering → delivered
+- Order cancellation (with stock restoral)
+- Reorder from completed orders (one-click)
+- Invoice generation (HTML + JSON)
+- Order search, filter by status, pagination in admin
+- Coupon validation and application
+- Member pricing auto-application
+
+**🔶 Enterprise Enhancements (SAP/Odoo/ERPNext):**
+
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| **Refund / Return Workflow** — full refund with payment reversal, stock restoral, credit note | SAP Return | Odoo Return | ERPNext Delivery Note | Oracle Order Mgmt | **P0** |
+| **Partial Fulfillment** — ship available items, backorder rest, partial invoice | SAP Delivery Split | Odoo Partial Delivery | ERPNext Partial | Oracle | **P2** |
+| **Sales Quotation** — create quotation for customer, convert to order on acceptance | SAP Quotation | Odoo Quotation | ERPNext Quotation | Oracle Quoting | **P2** |
+| **Blanket Sales Agreement** — customer rate contract with release orders | SAP Scheduling | Odoo Blanket | ERPNext Blanket Order | Oracle | **P2** |
+| **Order Confirmation Email/SMS** — automatic order confirmation + delivery updates | SAP BRF+ | Odoo Email | ERPNext Email Alert | Oracle Notification | **P1** |
+| **Backorder Management** — notify customer, auto-fulfill when stock arrives | SAP Backorder | Odoo Backorder | ERPNext Back Order | Oracle | **P2** |
+| **E-Invoice (VAT/TAX compliant)** — generate BD VAT invoice format, API to NBR | SAP eDocument | Odoo E-Invoice | ERPNext E-Invoice | Oracle | **P2** |
+| **Credit Limit Check at Order** — block order if member exceeds credit limit | SAP Credit Mgmt | Odoo Credit Limit | ERPNext Credit Limit | Oracle Credit | **P1** |
+| **Sales Commission Calculation** — per-cashier/salesperson commission on orders | SAP Commission | Odoo Commission | ERPNext Sales Person | Oracle | **P2** |
+| **Order History Export** — export customer order history to Excel/PDF | — | Odoo Report | ERPNext Report | Oracle | **P2** |
+
+---
+
+### 7. MEMBERS / COOPERATIVE MANAGEMENT
+
+**✅ Already Built:**
+- Member registration (self + admin), approval workflow
+- Full member profile: NID, DOB, gender, blood group, occupation, employer, income
+- Address (present + permanent), division/district/upazila
+- Nominee (name, phone, relation, NID)
+- Family member tracking
+- Contribution recording with month/year tracking
+- KYC document upload + verification workflow
+- Digital member ID card (credit-card format with QR)
+- Public profile page (via QR scan)
+- Monthly purchase obligation tracking + compliance reports
+- Member credit limit management with audit log
+- Member loyalty points (add/remove with reason, history log)
+- Member pricing tier (member_price field)
+
+**🔶 Enterprise Enhancements (SAP/Odoo/ERPNext):**
+
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| **Member Statement (PDF)** — monthly/quarterly statement of purchases, dues, payments, points | SAP Fiori | Odoo Partner Statement | ERPNext Account Statement | Oracle | **P1** |
+| **Bulk SMS/Email Campaign from Member Segment** — select RFM segment, send promo | SAP Marketing | Odoo Mailing | ERPNext Newsletter | Oracle Responsys | **P2** |
+| **Member Dashboard (Storefront)** — spending charts, obligation status, points history | SAP Fiori | Odoo Portal | ERPNext Customer Portal | Oracle | **P2** |
+| **Referral Program** — member referral code, reward points when referred member purchases | SAP Loyalty | Odoo Loyalty | ERPNext Referral | Oracle | **P2** |
+| **Member Loan Management** — society loan with EMI, interest, collateral tracking | SAP Loans | Odoo Loan | ERPNext Loan | Oracle | **P2** |
+| **Member Dividend / Profit Share** — calculate annual profit share based on contribution + purchases | SAP Cooperatives | — | ERPNext Shareholder | Oracle | **P2** |
+| **Member Meeting / Event Management** — AGM notices, event registration, attendance | — | Odoo Events | ERPNext Event | Oracle | **P3** |
+| **Member Grievance / Complaint** — complaint submission, tracking, resolution | SAP Service | Odoo Helpdesk | ERPNext Ticket | Oracle | **P3** |
+| **Savings Account Integration** — member savings balance, deposit/withdrawal, interest | SAP Banking | Odoo Accounting | ERPNext Loan | Oracle Banking | **P3** |
+| **Member Tier Upgrade/Downgrade** — auto-upgrade based on spend/points, downgrade on inactivity | SAP Loyalty Tiers | Odoo Loyalty | ERPNext Membership | Oracle | **P2** |
+
+---
+
+### 8. ACCOUNTING & FINANCE
+
+**✅ Already Built:**
+- Double-entry bookkeeping (debit/credit validation)
+- Chart of Accounts (17 default accounts, parent-child hierarchy)
+- Journal entries with lines, auto entry number
+- Trial balance, Profit & Loss, Balance sheet, Cash book
+- Sales ledger, Purchase ledger (with running balance)
+- AR Aging (0-30/31-60/61-90/90+ days)
+- AP Aging with overdue vendor tracking
+- Financial Ratios (current ratio, quick ratio, D/E, profit margin, ROE)
+- Budget vs actual variance with budget scenarios
+- Multi-currency FX conversion (10 currencies, auto-fetch)
+
+**🔶 Enterprise Enhancements (SAP/Odoo/ERPNext):**
+
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| **Bank Reconciliation** — import bank statement (CSV/MT940), auto-match transactions | SAP Bank Rec | Odoo Bank Reconciliation | ERPNext Bank Reconciliation | Oracle Cash Mgmt | **P0** |
+| **Fiscal Year Management** — open/close periods, lock past periods, audit trail | SAP FI Fiscal Year | Odoo Fiscal Year | ERPNext Fiscal Year | Oracle GL | **P1** |
+| **Tax Reporting (VAT/Mushak)** — generate BD VAT 6.1, 6.3, Mushak-9.1 reports | SAP VAT | Odoo Tax Report | ERPNext VAT Return | Oracle Tax | **P2** |
+| **Audit Trail Viewer** — searchable change log per account, transaction, user action | SAP Audit | Odoo Audit Log | ERPNext Audit Trail | Oracle Audit | **P2** |
+| **Cheque Management** — cheque printing, register, clearance, dishonor tracking | SAP Cheque | Odoo Check Printing | ERPNext Cheque | Oracle Payments | **P2** |
+| **Deferred Revenue / Accruals** — recognize revenue over time for subscriptions | SAP RAR | Odoo Deferred | ERPNext Deferred | Oracle Revenue | **P2** |
+| **Cost Center / Profit Center Accounting** — track income/expense by department/location | SAP CO | Odoo Analytic | ERPNext Cost Center | Oracle CO | **P2** |
+| **Inter-Company Accounting** — auto create JE between companies for inter-co transactions | SAP EC-CS | Odoo Multi-Company | ERPNext Inter-Company | Oracle Consolidation | **P2** |
+| **Fixed Asset Register** — asset categorization, depreciation (SL/WDV), disposal | SAP AA | Odoo Asset | ERPNext Asset | Oracle Assets | **P3** |
+| **Cash Flow Statement** — direct/indirect method cash flow report | SAP Cash Flow | Odoo Cash Flow | ERPNext Cash Flow | Oracle | **P1** |
+| **Account Reconciliation** — match GL balance to sub-ledger (AP/AR) | SAP Reconciliation | Odoo Reconcile | ERPNext Reconciliation | Oracle | **P2** |
+| **Expense Management** — employee expense claims, approval, reimbursement | SAP Concur | Odoo Expense | ERPNext Expense Claim | Oracle Expenses | **P3** |
+
+---
+
+### 9. CRM & SALES AUTOMATION
+
+**✅ Already Built:**
+- Member segments (basic + advanced RFM)
+- Campaign management (draft → scheduled → sending → sent)
+- Multi-channel notifications (SMS/Email/WhatsApp/Push)
+- Birthday & renewal reminders
+- LTV analysis (platinum/gold/silver/bronze)
+- Churn risk prediction (critical/high/medium/low)
+- Customer 360 view
+- Drip campaign automation (event-triggered)
+- Product recommendations
+
+**🔶 Enterprise Enhancements (SAP/Odoo/ERPNext):**
+
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| **Lead / Opportunity Pipeline** — kanban board, stages (new/contacted/qualified/won/lost) | SAP C4C | Odoo CRM Pipeline | ERPNext Lead | Oracle Sales | **P2** |
+| **Email Composer with Templates** — rich HTML email editor, template library, tracking | SAP Marketing | Odoo Mailing | ERPNext Newsletter | Oracle Eloqua | **P2** |
+| **Campaign Analytics** — open rate, click rate, conversion rate, ROI tracking | SAP Marketing | Odoo Campaign Dashboard | ERPNext Email Analytics | Oracle CX | **P2** |
+| **Customer Interaction Timeline** — unified log of calls, emails, meetings, notes per customer | SAP Interaction | Odoo Chatter | ERPNext Timeline | Oracle TCA | **P2** |
+| **Auto-Segmentation Rules** — segment customers based on spend/region/last purchase frequency | SAP Segmentation | Odoo Segment | ERPNext Auto-Segment | Oracle Responsys | **P2** |
+| **Web Push Notifications** — browser push notifications for promotions & order updates | — | Odoo Push | — | Oracle | **P3** |
+| **Survey / NPS** — measure customer satisfaction, net promoter score | SAP Qualtrics | Odoo Survey | ERPNext Feedback | Oracle CX | **P3** |
+| **Social Media Integration** — post promotions to Facebook/Instagram from CRM | SAP Social | Odoo Social | — | Oracle Social | **P3** |
+
+---
+
+### 10. DELIVERY & LOGISTICS
+
+**✅ Already Built:**
+- Delivery boy assignment, status flow (packing → delivering → delivered)
+- Real-time GPS location tracking (lat/lng updates)
+- Dynamic delivery charge calculation (free > ৳1000, half > ৳500, flat ৳50)
+- Route optimization (area-based grouping)
+- Delivery dashboard with pending/in-transit/completed stats
+- Public order tracking (order number + phone)
+
+**🔶 Enterprise Enhancements (SAP/Odoo/ERPNext):**
+
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| **Live Map Tracking** — show delivery boy on Google Maps/Leaflet with real-time movement | SAP LP | Odoo Fleet | ERPNext Delivery | Oracle OTM | **P1** |
+| **Courier API Integration** — auto-label generation for Pathao/Steadfast/Sundarban | SAP EDI | Odoo Delivery | ERPNext Shipping | Oracle | **P2** |
+| **Delivery Route Optimization** — Google OR-Tools for optimal route by area | SAP TM | Odoo Route | ERPNext Route | Oracle OTM | **P2** |
+| **Proof of Delivery (POD)** — capture recipient signature/photo on delivery | SAP POD | Odoo Signature | ERPNext Delivery Note | Oracle | **P2** |
+| **Delivery Time Slot Booking** — customer selects delivery window at checkout | SAP ESD | Odoo Delivery Slots | ERPNext Delivery | Oracle | **P2** |
+| **Return Pickup** — schedule reverse pickup for returns | SAP Reverse Logistics | Odoo Return | ERPNext Return | Oracle | **P2** |
+| **Delivery Boy App (Polished)** — push notifications, navigation integration, earnings dashboard | SAP Fiori | Odoo Driver | ERPNext Driver App | Oracle | **P2** |
+
+---
+
+### 11. REPORTING & BUSINESS INTELLIGENCE
+
+**✅ Already Built (20 reports):**
+- Sales: summary, by-payment-method, date-wise, hourly, daily comparison
+- Products: top-selling, product sales with profit, low stock, expiring, by-category
+- Categories: category sales, products by category
+- Members: purchase history, top members, member summary
+- Inventory: summary, stock movements, ABC analysis, expiry alerts
+- Purchases: summary, by-vendor, vendor performance
+- Accounting: trial balance, P&L, balance sheet, cash book, ledgers, AR/AP aging, financial ratios
+- Cashier performance
+- P&L report
+- CRM: LTV, churn risk, RFM segments, birthdays, renewals
+
+**🔶 Enterprise Enhancements (SAP/Odoo/ERPNext):**
+
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| **PDF/Excel Export for All Reports** — download every report as PDF/Excel with one click | SAP ALV | Odoo Reporting | ERPNext Report Export | Oracle BIP | **P1** |
+| **Scheduled Report Emails** — auto-email daily/weekly/monthly reports to stakeholders | SAP Background | Odoo Scheduled | ERPNext Auto Mail | Oracle | **P2** |
+| **Drill-Down Reports** — click summary number to see detail transactions | SAP Drilldown | Odoo Drilldown | ERPNext Drill Down | Oracle BI | **P2** |
+| **Custom Report Builder** — drag-drop fields to create custom reports, save as template | SAP Query | Odoo Studio | ERPNext Custom Report | Oracle OTBI | **P3** |
+| **Dashboard Charts & Graphs** — line/bar/pie/donut charts using Recharts or Chart.js | SAP Analytics Cloud | Odoo Dashboard | ERPNext Chart | Oracle BI | **P1** |
+| **KPI Scorecard** — visual KPI cards with trend arrows, target vs actual | SAP KPI | Odoo KPI | ERPNext Dashboard | Oracle | **P2** |
+| **Comparative Period Analysis** — this period vs last period vs same period last year | SAP BPC | Odoo Comparison | ERPNext Period Compare | Oracle | **P2** |
+| **Cashier Z-Report** — end-of-day cashier summary with payment breakdown | SAP POS Report | Odoo POS Report | ERPNext POS Closure | Oracle | **P1** |
+| **Executive Dashboard** — CEO-level summary with key metrics, trends, alerts | SAP Fiori | Odoo Executive | ERPNext Analytics | Oracle | **P2** |
+
+---
+
+### 12. ADDITIONAL MODULES — Enterprise Comparisons
+
+#### HR / Payroll (Not Yet Built)
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| Employee master, attendance, leaves | SAP HCM | Odoo HR | ERPNext HR | Oracle HCM | **P2** |
+| Payroll processing, tax calculation | SAP Payroll | Odoo Payroll | ERPNext Payroll | Oracle Payroll | **P3** |
+| Employee loan management | SAP Loans | Odoo Loan | ERPNext Loan | Oracle | **P2** |
+| Recruitment / Applicant tracking | SAP SuccessFactors | Odoo Recruitment | ERPNext Job Opening | Oracle Recruit | **P3** |
+| Employee expense claims | SAP Concur | Odoo Expense | ERPNext Expense | Oracle Expenses | **P3** |
+| Appraisal / Performance review | SAP PM | Odoo Appraisal | ERPNext Appraisal | Oracle Performance | **P3** |
+
+#### Manufacturing / Production (Not Yet Built)
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| Production orders, work orders | SAP PP | Odoo Manufacturing | ERPNext Work Order | Oracle Mfg | **P3** |
+| Shop floor control / routing | SAP Routing | Odoo Routing | ERPNext BOM | Oracle | **P3** |
+| Capacity planning | SAP Capacity | Odoo MRP | ERPNext MRP | Oracle | **P3** |
+| Quality control / inspection | SAP QM | Odoo Quality | ERPNext QC | Oracle Quality | **P3** |
+
+#### Project Management (Not Yet Built)
+| Feature | SAP | Odoo | ERPNext | Oracle | Priority |
+|---------|-----|------|---------|--------|----------|
+| Projects, tasks, milestones | SAP PS | Odoo Project | ERPNext Project | Oracle Projects | **P3** |
+| Timesheets / billing | SAP CATS | Odoo Timesheet | ERPNext Timesheet | Oracle Billing | **P3** |
+| Project profitability | SAP CO | Odoo Profitability | ERPNext Project Profit | Oracle | **P3** |
+
+---
+
+### PRIORITY ROADMAP (Summary)
+
+| Priority | Focus | Count | Target |
+|----------|-------|-------|--------|
+| **P0** | Ship-blocking fixes (offline POS, refund, bank rec, docker volumes, init_db) | 5 | **Before launch** |
+| **P1** | Core module enhancements (serial/bins, landed cost, vendor portal, multi-price, live map, chart lib) | 25 | Sprint 1-2 |
+| **P2** | Post-launch growth (RFQ, cycle count, pipeline, VAT return, email composer, courier API, i18n) | 35 | Month 1-2 |
+| **P3** | Strategic (manufacturing, HR, projects, assets, AI, blockchain) | 15 | Q2 2027+ |
+
+### Quick Wins (< 2 Hours Each)
+
+1. **Add volume mounts** to docker-compose.yml for live reload
+2. **Add loading skeleton** components to admin pages
+3. **Custom Modal component** — replace all `confirm()` calls
+4. **PDF/Excel export buttons** on reports (server-side generation)
+5. **Fix `init_db()` sync_columns** async/sync mismatch
+6. **Product image in POS cart** — quick frontend change
+7. **Product count badge** in sidebar category links
+8. **"Today vs Yesterday"** comparison on POS summary
+9. **Return/Print button** on admin order detail modal
+10. **Per-line discount field** in POS cart
+
+All seed data is preserved — only new features are added on top.
+
+---
 
 **Backend:**
 ```bash

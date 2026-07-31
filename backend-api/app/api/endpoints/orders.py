@@ -8,14 +8,19 @@ from datetime import datetime, timezone
 from pydantic import BaseModel
 
 from app.core.database import get_db
+from app.core.deps import get_current_user
 from app.core.audit import log_audit
 from app.core.security import decode_token
 from app.models.order import Order, OrderItem, OrderType, OrderStatus, PaymentMethod, PaymentStatus
 from app.models.member import Member, MembershipStatus
 from app.models.product import Product
 from app.models.user import User
+from app.models.inventory import Inventory, StockMovement, MovementType
+from app.services.stock_service import deduct_order_stock
+from app.models.accounting import JournalEntry, JournalLine, Account, AccountType
+from app.models.company import Company
 from app.models.audit_log import AuditAction
-from app.schemas.order import OrderCreate, OrderResponse, OrderListResponse
+from app.schemas.order import OrderResponse, OrderListResponse
 
 logger = logging.getLogger("pos_erp.orders")
 router = APIRouter(prefix="/orders", tags=["Orders"])
@@ -31,6 +36,7 @@ class StorefrontOrderCreate(BaseModel):
     items: list[StorefrontOrderItem]
     delivery_method: str = "pickup"
     delivery_address: str | None = None
+    coupon_code: str | None = None
     notes: str | None = None
 
 
@@ -114,6 +120,21 @@ async def create_storefront_order(
             order.delivery_charge = 50 if subtotal < 500 else subtotal * 0.05
         order.total_amount = subtotal + order.delivery_charge
 
+    if data.coupon_code:
+        from app.api.endpoints.promotions import validate_coupon_code
+        from app.models.coupon import Coupon
+        from uuid import UUID
+        coupon_result = await validate_coupon_code(data.coupon_code, order.total_amount, db)
+        if coupon_result:
+            order.coupon_id = UUID(coupon_result["coupon_id"])
+            order.coupon_code = coupon_result["code"]
+            order.coupon_discount = coupon_result["discount_amount"]
+            order.total_amount -= coupon_result["discount_amount"]
+            coup_r = await db.execute(select(Coupon).where(Coupon.id == UUID(coupon_result["coupon_id"])))
+            coup = coup_r.scalar_one_or_none()
+            if coup:
+                coup.used_count += 1
+
     current_member.total_purchases += order.total_amount
     current_member.purchase_count += 1
     points = int(order.total_amount / 10)
@@ -123,6 +144,11 @@ async def create_storefront_order(
     db.add(order)
     await db.flush()
     await db.refresh(order)
+
+    try:
+        await deduct_order_stock(db, order, str(current_member.id))
+    except Exception as exc:
+        logger.warning(f"Stock deduction failed: {exc}")
 
     result = await db.execute(
         select(Order).options(selectinload(Order.items)).where(Order.id == order.id)
@@ -209,11 +235,36 @@ async def cancel_order(
         raise HTTPException(status_code=400, detail=f"Cannot cancel order in status: {order.status.value}")
 
     order.status = OrderStatus.CANCELLED
-    current_member.total_purchases -= order.total_amount
-    current_member.purchase_count -= 1
+    current_member.total_purchases = max(0, current_member.total_purchases - order.total_amount)
+    current_member.purchase_count = max(0, current_member.purchase_count - 1)
+    current_member.loyalty_points = max(0, current_member.loyalty_points - (order.loyalty_points_earned or 0))
 
-    await log_audit(db, "order", order_id, AuditAction.CANCELLED, current_member.id,
-                    {"order_number": order.order_number})
+    for item in order.items:
+        if not item.product_id:
+            continue
+        inv_result = await db.execute(
+            select(Inventory).where(Inventory.product_id == item.product_id).limit(1)
+        )
+        inv = inv_result.scalar_one_or_none()
+        if inv:
+            inv.quantity += item.quantity
+            inv.available_quantity += item.quantity
+
+            movement = StockMovement(
+                product_id=item.product_id,
+                warehouse_id=inv.warehouse_id,
+                movement_type=MovementType.RETURN,
+                quantity=item.quantity,
+                reference_type="order_cancel",
+                reference_id=order.id,
+                notes=f"Cancel {order.order_number} (item: {item.product_name})",
+                created_by=None,
+            )
+            db.add(movement)
+
+    await log_audit(db, AuditAction.UPDATE, "order", resource_id=order_id,
+                    details={"action": "cancel", "order_number": order.order_number},
+                    user_id=str(current_member.id), username=current_member.full_name)
     await db.flush()
     return {"message": "Order cancelled", "order_id": order_id, "status": "cancelled"}
 
@@ -292,4 +343,121 @@ async def reorder(
         "message": "Re-order placed successfully",
         "order_id": str(new_order.id),
         "order_number": new_order.order_number,
+    }
+
+
+@router.post("/{order_id}/refund", status_code=200)
+async def refund_order(
+    order_id: str,
+    reason: str = Query("Customer requested refund"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.items))
+        .where(Order.id == order_id)
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    refundable_statuses = {"completed", "delivered", "paid"}
+    if order.status.value not in refundable_statuses and order.payment_status.value != "paid":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot refund order in status: {order.status.value} / payment: {order.payment_status.value}",
+        )
+
+    order.status = OrderStatus.CANCELLED
+    order.payment_status = PaymentStatus.REFUNDED
+
+    for item in order.items:
+        if not item.product_id:
+            continue
+        inv_result = await db.execute(
+            select(Inventory).where(
+                Inventory.product_id == item.product_id,
+                Inventory.warehouse_id == select(func.min(Inventory.warehouse_id)).where(
+                    Inventory.product_id == item.product_id
+                ).scalar_subquery()
+            )
+        )
+        inv = inv_result.scalar_one_or_none()
+        if not inv:
+            inv_result = await db.execute(select(Inventory).where(Inventory.product_id == item.product_id))
+            inv = inv_result.scalar_one_or_none()
+
+        if inv:
+            inv.quantity += item.quantity
+            inv.available_quantity += item.quantity
+
+        movement = StockMovement(
+            product_id=item.product_id,
+            warehouse_id=inv.warehouse_id if inv else None,
+            movement_type=MovementType.RETURN,
+            quantity=item.quantity,
+            reference_type="order_refund",
+            reference_id=order.id,
+            notes=f"Refund: {reason} (item: {item.product_name})",
+            created_by=current_user.id,
+        )
+        db.add(movement)
+
+    member_id = order.member_id
+    if member_id:
+        member_result = await db.execute(select(Member).where(Member.id == member_id))
+        member = member_result.scalar_one_or_none()
+        if member:
+            member.total_purchases = max(0, member.total_purchases - order.total_amount)
+            member.purchase_count = max(0, member.purchase_count - 1)
+            member.loyalty_points = max(0, member.loyalty_points - (order.loyalty_points_earned or 0))
+
+    try:
+        company = (await db.execute(select(Company).where(Company.is_active == True).limit(1))).scalar_one_or_none()
+        if company:
+            sales = (await db.execute(select(Account).where(Account.code == "4000"))).scalar_one_or_none()
+            cash = (await db.execute(select(Account).where(Account.code == "1000"))).scalar_one_or_none()
+            if sales and cash:
+                entry = JournalEntry(
+                    entry_number=f"RF-{order.order_number}",
+                    entry_date=datetime.now(timezone.utc).date(),
+                    description=f"Refund: {order.order_number} - {reason}",
+                    company_id=company.id,
+                    reference_type="order_refund",
+                    reference_id=order.id,
+                    created_by=current_user.id,
+                )
+                db.add(entry)
+                await db.flush()
+
+                lines = [
+                    JournalLine(entry_id=entry.id, account_id=sales.id, debit=order.total_amount, description="Sales reversal"),
+                    JournalLine(entry_id=entry.id, account_id=cash.id, credit=order.total_amount, description="Cash refund"),
+                ]
+                for line in lines:
+                    db.add(line)
+                    acc = (await db.execute(select(Account).where(Account.id == line.account_id))).scalar_one()
+                    if acc.account_type in (AccountType.ASSET, AccountType.EXPENSE):
+                        acc.balance += line.debit - line.credit
+                    else:
+                        acc.balance += line.credit - line.debit
+    except Exception:
+        logger.warning(f"Failed to create refund journal entry for order {order.order_number}", exc_info=True)
+
+    await log_audit(db, AuditAction.UPDATED, "order", resource_id=order_id,
+                    details={
+                        "action": "refund",
+                        "order_number": order.order_number,
+                        "reason": reason,
+                        "amount": order.total_amount,
+                    },
+                    user_id=str(current_user.id), username=current_user.username)
+    await db.flush()
+    return {
+        "message": "Order refunded successfully",
+        "order_id": order_id,
+        "order_number": order.order_number,
+        "refund_amount": order.total_amount,
+        "status": "refunded",
     }

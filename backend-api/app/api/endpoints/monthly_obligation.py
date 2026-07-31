@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
@@ -9,6 +9,10 @@ from app.models.member import Member, MembershipStatus
 from app.models.monthly_obligation import MonthlyObligation, ObligationStatus
 from app.models.order import Order
 from app.models.user import User
+from app.models.settings import SystemSetting
+
+MIN_PURCHASE_SETTING_KEY = "monthly_minimum_purchase_amount"
+DEFAULT_MIN_PURCHASE = 100.0
 
 router = APIRouter(prefix="/members/monthly-obligation", tags=["Monthly Obligation"])
 
@@ -49,7 +53,7 @@ async def check_member_obligation(
             )
         )
         total_purchased = float(orders_result.scalar() or 0)
-        min_amount = 100.0
+        min_amount = await _get_min_purchase_amount(db)
         status = ObligationStatus.MET if total_purchased >= min_amount else ObligationStatus.PENDING
         obligation = MonthlyObligation(
             member_id=member_id,
@@ -238,6 +242,23 @@ async def set_minimum_purchase(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    result = await db.execute(
+        select(SystemSetting).where(SystemSetting.key == MIN_PURCHASE_SETTING_KEY)
+    )
+    setting = result.scalar_one_or_none()
+    if setting:
+        setting.value = str(min_amount)
+    else:
+        setting = SystemSetting(
+            key=MIN_PURCHASE_SETTING_KEY,
+            value=str(min_amount),
+            value_type="float",
+            group="members",
+            label="Monthly Minimum Purchase Amount",
+            description="Minimum purchase amount a member must make per month to stay compliant",
+        )
+        db.add(setting)
+
     result = await db.execute(select(MonthlyObligation))
     obligations = result.scalars().all()
     for ob in obligations:
@@ -246,7 +267,22 @@ async def set_minimum_purchase(
     return {"message": f"Minimum purchase amount set to {min_amount} for all records"}
 
 
+async def _get_min_purchase_amount(db: AsyncSession) -> float:
+    result = await db.execute(
+        select(SystemSetting).where(SystemSetting.key == MIN_PURCHASE_SETTING_KEY)
+    )
+    setting = result.scalar_one_or_none()
+    if setting and setting.value:
+        try:
+            return float(setting.value)
+        except (ValueError, TypeError):
+            return DEFAULT_MIN_PURCHASE
+    return DEFAULT_MIN_PURCHASE
+
+
 async def _refresh_obligations(db: AsyncSession, year: int, month: int):
+    min_amount = await _get_min_purchase_amount(db)
+
     result = await db.execute(
         select(Member).where(Member.status == MembershipStatus.ACTIVE)
     )
@@ -273,7 +309,6 @@ async def _refresh_obligations(db: AsyncSession, year: int, month: int):
             )
         )
         total_purchased = float(orders_result.scalar() or 0)
-        min_amount = 100.0
         status = ObligationStatus.MET if total_purchased >= min_amount else ObligationStatus.MISSED
 
         obligation = MonthlyObligation(

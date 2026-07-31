@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 
 from app.core.database import get_db
 from app.core.deps import get_current_user

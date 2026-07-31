@@ -21,6 +21,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         start = time.time()
+        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            try:
+                from app.services.backup_service import notify_mutation
+                notify_mutation()
+            except Exception:
+                pass
         response: Response = await call_next(request)
         elapsed = time.time() - start
         logger.info(

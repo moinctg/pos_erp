@@ -38,13 +38,156 @@ Located in: `backend-api/scripts/bd_products_data.py`
 
 Run with: `python scripts/seed_bd_products.py`
 
-## Linting/Testing Commands
+## Monthly Obligation Minimum Purchase
+
+Located in: `backend-api/app/api/endpoints/monthly_obligation.py`
+
+- Default: `100.0` (constant `DEFAULT_MIN_PURCHASE`)
+- Persistence: stored in `system_settings` table with key `monthly_minimum_purchase_amount`
+- API: `POST /members/monthly-obligation/set-minimum?min_amount=X`
+- New records use the stored setting; `_refresh_obligations()` reads from `system_settings`
+- Fallback: `100.0` if no setting exists
+
+## Member Points & Credit Management
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/members/{id}/points` | POST | Add/remove points with reason (negative = remove) |
+| `/members/{id}/points/logs` | GET | Paginated points history |
+| `/members/{id}/credit` | PUT | Update credit limit with reason |
+| `/members/{id}/credit/logs` | GET | Paginated credit change history |
+
+Models: `MemberPointsLog`, `MemberCreditLog` in `backend-api/app/models/member.py`
+
+## Role/Permission Management
+
+Located in: `backend-api/app/api/endpoints/permissions.py`, `backend-api/app/models/role.py`
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/permissions/modules` | GET | List all modules + actions (`AVAILABLE_MODULES`) |
+| `/permissions/roles` | GET | List roles + JSONB permissions |
+| `/permissions/roles/{role}` | GET | Get specific role's permissions |
+| `/permissions/roles/{role}` | PUT | Set permissions `{module: [actions]}` |
+| `/permissions/roles/{role}` | DELETE | Reset to hardcoded defaults |
+
+- Auth: `require_permission` in `deps.py` checks `role_permissions` DB table first, falls back to `ROLE_PERMISSIONS`
+- Frontend: `settings/permissions/page.tsx` — role selector + module-action toggle grid
+
+## DevOps / CI-CD
+
+### Quick Start
 
 ```bash
-# Backend - check syntax
-python -m py_compile app/api/endpoints/ecommerce.py
+make dev          # Start dev environment
+make dev-build    # Build and start
+make stop         # Stop all containers
+make logs         # Tail all logs
+make logs-backend # Tail backend logs only
+```
 
-# Frontend - run type check (if available)
-cd frontend-member && npm run build
-cd frontend-admin && npm run build
+### Testing
+
+```bash
+make test-backend      # Backend unit tests
+make test-admin        # Frontend-admin tests
+make test-member       # Frontend-member tests
+make test-all          # All tests
+make lint              # Lint all code
+make ci                # CI pipeline locally
+```
+
+### Database
+
+```bash
+make migrate     # Run migrations
+make seed        # Seed initial data
+make shell-db    # psql shell
+make reset-db    # Drop & recreate
+```
+
+### CI/CD Pipelines
+
+| File | Purpose |
+|------|---------|
+| `.github/workflows/ci.yml` | CI: lint → test → security scan → Docker build |
+| `.github/workflows/deploy.yml` | CD: deploy to VPS via SSH + Docker Compose |
+
+**CI triggers:** push/PR to `main` and `develop`.
+**CD triggers:** successful CI on `main`, or manual `workflow_dispatch`.
+
+**GitHub Secrets required for CD:**
+- `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_PORT`
+- `SLACK_WEBHOOK` (optional — deployment notifications)
+
+### Docker Compose Files
+
+| File | Purpose |
+|------|---------|
+| `docker/docker-compose.yml` | Dev stack (7 services) |
+| `docker/docker-compose.prod.yml` | Production overlay (resource limits, SSL, env vars) |
+| `docker/docker-compose.override.yml` | Local overrides (port mapping) |
+| `docker/docker-compose.monitoring.yml` | Prometheus + Grafana + Node Exporter + cAdvisor |
+
+### Production Deployment
+
+```bash
+# 1. SSH into VPS
+ssh user@your-server
+
+# 2. Clone & configure
+git clone https://github.com/your-org/pos-erp /opt/pos-erp
+cd /opt/pos-erp
+cp .env.production.example .env
+nano .env  # Fill in SECRET_KEY, DB_PASSWORD, etc.
+
+# 3. Deploy
+docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml up -d
+
+# 4. Verify
+curl http://localhost:8000/health
+curl http://localhost:3000
+```
+
+### Monitoring
+
+```bash
+# Start monitoring stack alongside main stack
+docker compose -f docker/docker-compose.monitoring.yml up -d
+
+# Access:
+# - Prometheus: http://localhost:9090
+# - Grafana:    http://localhost:3002 (admin/admin)
+# - Node Exp:   http://localhost:9100/metrics
+```
+
+### Project Structure (DevOps-relevant)
+
+```
+├── .github/workflows/
+│   ├── ci.yml          # CI pipeline
+│   └── deploy.yml      # CD pipeline
+├── docker/
+│   ├── docker-compose.yml             # Dev
+│   ├── docker-compose.prod.yml        # Production overlay
+│   ├── docker-compose.override.yml    # Local overrides
+│   ├── docker-compose.monitoring.yml  # Prometheus/Grafana
+│   ├── Dockerfile.backend
+│   ├── Dockerfile.frontend
+│   ├── Dockerfile.ai
+│   ├── Dockerfile.storefront
+│   ├── nginx/
+│   │   ├── nginx.conf
+│   │   └── sites/default.conf
+│   └── prometheus/prometheus.yml
+├── backend-api/
+│   ├── Dockerfile
+│   └── .dockerignore
+├── frontend-admin/
+│   ├── Dockerfile
+│   └── .dockerignore
+├── frontend-member/
+│   ├── Dockerfile       # NEW
+│   └── .dockerignore    # NEW
+└── Makefile             # Dev commands
 ```

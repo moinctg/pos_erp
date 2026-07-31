@@ -1,15 +1,16 @@
 import csv
 import io
 import json
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
 from uuid import uuid4
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_permission
-from app.models.product import Product, ProductVariant, Category, SubCategory, Brand, Unit, ProductType
+from app.core.deps import require_permission
+from app.models.product import Product, ProductVariant, ProductUOM, ProductBOM, Category, Brand, Unit
+from app.models.inventory import Inventory
 from app.models.user import User
 from app.schemas.product import (
     ProductCreate, ProductUpdate, ProductResponse, ProductListResponse,
@@ -17,6 +18,10 @@ from app.schemas.product import (
     BrandCreate, BrandUpdate, BrandResponse,
     UnitCreate, UnitResponse,
     VariantCreate, VariantResponse,
+    VariantMatrixCreate, VariantMatrixResponse,
+    ProductUOMCreate, ProductUOMResponse,
+    BulkPriceUpdateRequest, BulkPriceUpdateResponse,
+    BOMCreate, BOMResponse, BOMCheckResponse,
 )
 
 router = APIRouter(prefix="/products", tags=["Products"])
@@ -210,14 +215,18 @@ async def create_product(
         raise HTTPException(status_code=400, detail="Product with this SKU or barcode already exists")
 
     product = Product(
-        **data.model_dump(),
+        **data.model_dump(exclude={"sku"}),
         sku=sku,
         slug=slugify(data.name),
     )
     db.add(product)
     await db.flush()
-    await db.refresh(product)
-    return product
+    result = await db.execute(
+        select(Product).where(Product.id == product.id).options(
+            selectinload(Product.category), selectinload(Product.brand)
+        )
+    )
+    return result.scalar_one()
 
 
 @router.put("/{product_id}", response_model=ProductResponse)
@@ -325,6 +334,404 @@ async def delete_variant(
     await db.delete(variant)
     await db.flush()
     return {"message": "Variant deleted"}
+
+
+# ─── Variant Matrix (Bulk Generation) ─────────────────────────
+
+
+@router.post("/{product_id}/variants/bulk", response_model=VariantMatrixResponse, status_code=201)
+async def bulk_create_variants(
+    product_id: str,
+    data: VariantMatrixCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:write")),
+):
+    product = await db.execute(select(Product).where(Product.id == product_id))
+    product_obj = product.scalar_one_or_none()
+    if not product_obj:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    attr_names = list(data.attributes.keys())
+    if len(attr_names) > 3:
+        raise HTTPException(status_code=400, detail="Maximum 3 attribute dimensions supported")
+    if len(attr_names) < 1:
+        raise HTTPException(status_code=400, detail="At least 1 attribute dimension required")
+
+    import itertools
+    keys = list(data.attributes.keys())
+    values = [data.attributes[k] for k in keys]
+    combinations = list(itertools.product(*values))
+
+    created = []
+    existing_skus = set()
+    existing_result = await db.execute(
+        select(ProductVariant.sku).where(ProductVariant.product_id == product_id)
+    )
+    for row in existing_result.all():
+        existing_skus.add(row[0])
+
+    for combo in combinations:
+        name_parts = [product_obj.name]
+        sku_parts = [product_obj.sku]
+        attr_map = {}
+        for i, key in enumerate(keys):
+            attr_map[f"attribute{i+1}_name"] = key
+            attr_map[f"attribute{i+1}_value"] = combo[i]
+            name_parts.append(str(combo[i]))
+            sku_parts.append(str(combo[i])[:4].upper())
+
+        variant_name = " - ".join(name_parts)
+        variant_sku = "-".join(sku_parts)
+
+        if variant_sku in existing_skus:
+            continue
+
+        selling_price = data.base_selling_price
+        purchase_price = data.base_purchase_price
+        member_price = data.base_member_price
+
+        if data.price_adjustments:
+            for i, key in enumerate(keys):
+                val = combo[i]
+                if key in data.price_adjustments and val in data.price_adjustments[key]:
+                    adj = data.price_adjustments[key][val]
+                    selling_price += adj
+
+        variant = ProductVariant(
+            product_id=product_id, sku=variant_sku, name=variant_name,
+            attribute1_name=attr_map.get("attribute1_name"),
+            attribute1_value=attr_map.get("attribute1_value"),
+            attribute2_name=attr_map.get("attribute2_name"),
+            attribute2_value=attr_map.get("attribute2_value"),
+            attribute3_name=attr_map.get("attribute3_name"),
+            attribute3_value=attr_map.get("attribute3_value"),
+            selling_price=selling_price, purchase_price=purchase_price,
+            member_price=member_price or selling_price,
+            quantity=0,
+        )
+        db.add(variant)
+        existing_skus.add(variant_sku)
+        created.append(variant)
+
+    await db.flush()
+    for v in created:
+        await db.refresh(v)
+
+    return VariantMatrixResponse(created=len(created), variants=created)
+
+
+# ─── Multi-UOM ────────────────────────────────────────────────
+
+
+@router.get("/{product_id}/uoms", response_model=list[ProductUOMResponse])
+async def list_product_uoms(
+    product_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:read")),
+):
+    result = await db.execute(
+        select(ProductUOM)
+        .where(ProductUOM.product_id == product_id)
+        .order_by(ProductUOM.created_at)
+    )
+    uoms = result.scalars().all()
+    response = []
+    for u in uoms:
+        unit = await db.execute(select(Unit).where(Unit.id == u.uom_id))
+        unit_obj = unit.scalar_one_or_none()
+        response.append(ProductUOMResponse(
+            id=u.id, product_id=u.product_id, uom_id=u.uom_id,
+            uom_name=unit_obj.name if unit_obj else None,
+            uom_short=unit_obj.short_name if unit_obj else None,
+            factor=u.factor, is_base=u.is_base,
+            is_purchase_uom=u.is_purchase_uom,
+            selling_price=u.selling_price, created_at=u.created_at,
+        ))
+    return response
+
+
+@router.post("/{product_id}/uoms", response_model=ProductUOMResponse, status_code=201)
+async def create_product_uom(
+    product_id: str,
+    data: ProductUOMCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:write")),
+):
+    product = await db.execute(select(Product).where(Product.id == product_id))
+    if not product.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    unit = await db.execute(select(Unit).where(Unit.id == data.uom_id))
+    if not unit.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Unit not found")
+
+    existing = await db.execute(
+        select(ProductUOM).where(
+            ProductUOM.product_id == product_id, ProductUOM.uom_id == data.uom_id
+        )
+    )
+    if existing.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="This UOM already exists for the product")
+
+    if data.is_base:
+        await db.execute(
+            select(ProductUOM).where(
+                ProductUOM.product_id == product_id, ProductUOM.is_base == True
+            ).execution_options(synchronize_session=False)
+        )
+
+    uom = ProductUOM(
+        product_id=product_id, uom_id=data.uom_id, factor=data.factor,
+        is_base=data.is_base, is_purchase_uom=data.is_purchase_uom,
+        selling_price=data.selling_price,
+    )
+    db.add(uom)
+    await db.flush()
+    await db.refresh(uom)
+
+    unit_obj = unit.scalar_one()
+    return ProductUOMResponse(
+        id=uom.id, product_id=uom.product_id, uom_id=uom.uom_id,
+        uom_name=unit_obj.name, uom_short=unit_obj.short_name,
+        factor=uom.factor, is_base=uom.is_base,
+        is_purchase_uom=uom.is_purchase_uom,
+        selling_price=uom.selling_price, created_at=uom.created_at,
+    )
+
+
+@router.delete("/uoms/{uom_id}")
+async def delete_product_uom(
+    uom_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:write")),
+):
+    result = await db.execute(select(ProductUOM).where(ProductUOM.id == uom_id))
+    uom = result.scalar_one_or_none()
+    if not uom:
+        raise HTTPException(status_code=404, detail="Product UOM not found")
+    if uom.is_base:
+        raise HTTPException(status_code=400, detail="Cannot delete base UOM")
+    await db.delete(uom)
+    await db.flush()
+    return {"message": "Product UOM deleted"}
+
+
+@router.post("/convert-uom")
+async def convert_uom(
+    product_id: str = Query(...),
+    from_uom_id: str = Query(...),
+    to_uom_id: str = Query(...),
+    quantity: float = Query(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:read")),
+):
+    from_uom = await db.execute(
+        select(ProductUOM).where(
+            ProductUOM.product_id == product_id, ProductUOM.uom_id == from_uom_id
+        )
+    )
+    to_uom = await db.execute(
+        select(ProductUOM).where(
+            ProductUOM.product_id == product_id, ProductUOM.uom_id == to_uom_id
+        )
+    )
+    from_uom_obj = from_uom.scalar_one_or_none()
+    to_uom_obj = to_uom.scalar_one_or_none()
+    if not from_uom_obj or not to_uom_obj:
+        raise HTTPException(status_code=404, detail="UOM not found for this product")
+
+    base_quantity = quantity * from_uom_obj.factor
+    converted = base_quantity / to_uom_obj.factor
+    return {
+        "from_uom": str(from_uom_id),
+        "to_uom": str(to_uom_id),
+        "input_quantity": quantity,
+        "converted_quantity": round(converted, 4),
+        "conversion_factor": round(from_uom_obj.factor / to_uom_obj.factor, 4),
+    }
+
+
+# ─── Bulk Price Update ────────────────────────────────────────
+
+
+@router.post("/bulk-price-update")
+async def bulk_price_update(
+    data: BulkPriceUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:write")),
+):
+    updated = 0
+    failed = []
+    for item in data.items:
+        result = await db.execute(select(Product).where(Product.sku == item.sku))
+        product = result.scalar_one_or_none()
+        if not product:
+            failed.append({"sku": item.sku, "reason": "Product not found"})
+            continue
+        try:
+            if item.selling_price is not None:
+                product.selling_price = item.selling_price
+            if item.purchase_price is not None:
+                product.purchase_price = item.purchase_price
+            if item.member_price is not None:
+                product.member_price = item.member_price
+            if item.wholesale_price is not None:
+                product.wholesale_price = item.wholesale_price
+            updated += 1
+        except Exception as e:
+            failed.append({"sku": item.sku, "reason": str(e)})
+    await db.flush()
+    return BulkPriceUpdateResponse(updated=updated, failed=failed)
+
+
+# ─── BOM / Kits ───────────────────────────────────────────────
+
+
+@router.get("/{product_id}/bom", response_model=list[BOMResponse])
+async def list_bom(
+    product_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:read")),
+):
+    product = await db.execute(select(Product).where(Product.id == product_id))
+    if not product.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    result = await db.execute(
+        select(ProductBOM).where(ProductBOM.product_id == product_id)
+    )
+    items = []
+    for bom in result.scalars().all():
+        comp = await db.execute(select(Product).where(Product.id == bom.component_id))
+        comp_obj = comp.scalar_one_or_none()
+        items.append(BOMResponse(
+            id=bom.id, product_id=bom.product_id, component_id=bom.component_id,
+            component_name=comp_obj.name if comp_obj else None,
+            component_sku=comp_obj.sku if comp_obj else None,
+            quantity=bom.quantity, wastage_percent=bom.wastage_percent,
+            notes=bom.notes, created_at=bom.created_at,
+        ))
+    return items
+
+
+@router.post("/{product_id}/bom", response_model=BOMResponse, status_code=201)
+async def create_bom_item(
+    product_id: str,
+    data: BOMCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:write")),
+):
+    product = await db.execute(select(Product).where(Product.id == product_id))
+    if not product.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    component = await db.execute(select(Product).where(Product.id == data.component_id))
+    comp_obj = component.scalar_one_or_none()
+    if not comp_obj:
+        raise HTTPException(status_code=404, detail="Component product not found")
+
+    if str(data.component_id) == product_id:
+        raise HTTPException(status_code=400, detail="Product cannot be its own component")
+
+    existing = await db.execute(
+        select(ProductBOM).where(
+            ProductBOM.product_id == product_id,
+            ProductBOM.component_id == data.component_id,
+        )
+    )
+    if existing.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="Component already in BOM")
+
+    bom = ProductBOM(
+        product_id=product_id, component_id=data.component_id,
+        quantity=data.quantity, wastage_percent=data.wastage_percent,
+        notes=data.notes,
+    )
+    db.add(bom)
+    await db.flush()
+    await db.refresh(bom)
+
+    return BOMResponse(
+        id=bom.id, product_id=bom.product_id, component_id=bom.component_id,
+        component_name=comp_obj.name, component_sku=comp_obj.sku,
+        quantity=bom.quantity, wastage_percent=bom.wastage_percent,
+        notes=bom.notes, created_at=bom.created_at,
+    )
+
+
+@router.delete("/bom/{bom_id}")
+async def delete_bom_item(
+    bom_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:write")),
+):
+    result = await db.execute(select(ProductBOM).where(ProductBOM.id == bom_id))
+    bom = result.scalar_one_or_none()
+    if not bom:
+        raise HTTPException(status_code=404, detail="BOM item not found")
+    await db.delete(bom)
+    await db.flush()
+    return {"message": "BOM item deleted"}
+
+
+@router.get("/{product_id}/bom/check", response_model=BOMCheckResponse)
+async def check_bom_availability(
+    product_id: str,
+    quantity: float = Query(1.0, ge=1),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("product:read")),
+):
+    product = await db.execute(select(Product).where(Product.id == product_id))
+    product_obj = product.scalar_one_or_none()
+    if not product_obj:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    boms = await db.execute(
+        select(ProductBOM).where(ProductBOM.product_id == product_id)
+    )
+    bom_items = boms.scalars().all()
+    if not bom_items:
+        raise HTTPException(status_code=400, detail="No BOM defined for this product")
+
+    components = []
+    max_can_make = float('inf')
+    limiting = None
+
+    for bom in bom_items:
+        inv = await db.execute(
+            select(func.coalesce(func.sum(Inventory.available_quantity), 0))
+            .where(Inventory.product_id == bom.component_id)
+        )
+        available = float(inv.scalar() or 0)
+        needed_per_unit = bom.quantity * (1 + bom.wastage_percent / 100)
+        needed_total = needed_per_unit * quantity
+        can_make = int(available // needed_per_unit) if needed_per_unit > 0 else 0
+
+        comp = await db.execute(select(Product).where(Product.id == bom.component_id))
+        comp_obj = comp.scalar_one_or_none()
+
+        components.append({
+            "component_id": str(bom.component_id),
+            "component_name": comp_obj.name if comp_obj else "Unknown",
+            "component_sku": comp_obj.sku if comp_obj else "",
+            "available": available,
+            "needed_per_unit": needed_per_unit,
+            "needed_total": needed_total,
+            "can_make": can_make,
+        })
+
+        if can_make < max_can_make:
+            max_can_make = can_make
+            limiting = comp_obj.name if comp_obj else None
+
+    return BOMCheckResponse(
+        product_id=product_id,
+        product_name=product_obj.name,
+        product_sku=product_obj.sku,
+        can_make=int(max_can_make) if max_can_make != float('inf') else 0,
+        limiting_component=limiting,
+        components=components,
+    )
 
 
 @router.put("/categories/{category_id}", response_model=CategoryResponse)

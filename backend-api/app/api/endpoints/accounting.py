@@ -1,23 +1,29 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text
-from uuid import uuid4
+from sqlalchemy.orm import selectinload
 from datetime import datetime, timezone, date, timedelta
-import random, string
+import random
+import string
+import uuid
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_permission
-from app.models.accounting import Account, AccountType, JournalEntry, JournalLine
+from app.models.accounting import Account, AccountType, JournalEntry, JournalLine, FiscalYear, AccountingPeriod, TaxRate
 from app.models.order import Order
 from app.models.user import User
 from app.schemas.accounting import (
     AccountCreate, AccountUpdate, AccountResponse,
-    JournalEntryCreate, JournalEntryResponse, JournalLineResponse,
+    JournalEntryCreate, JournalEntryUpdate, JournalEntryResponse, JournalLineCreate, JournalLineResponse,
     TrialBalanceResponse, TrialBalanceItem,
     LedgerResponse, LedgerEntry,
     ProfitLossResponse, ProfitLossItem,
     BalanceSheetResponse,
-    CashBookResponse,
+    CashBookResponse, CashFlowResponse, CashFlowItem,
+    FiscalYearCreate, FiscalYearUpdate, FiscalYearResponse, AccountingPeriodResponse,
+    TaxRateCreate, TaxRateUpdate, TaxRateResponse,
+    AgingItem, AgingResponse,
+    FinancialRatiosResponse,
 )
 
 router = APIRouter(prefix="/accounting", tags=["Accounting"])
@@ -181,8 +187,9 @@ async def create_journal_entry(
     await db.flush()
 
     for line_data in data.lines:
-        account = await db.execute(select(Account).where(Account.id == line_data.account_id))
-        if not account.scalar_one_or_none():
+        account_result = await db.execute(select(Account).where(Account.id == line_data.account_id))
+        acc = account_result.scalar_one_or_none()
+        if not acc:
             raise HTTPException(status_code=404, detail=f"Account {line_data.account_id} not found")
 
         line = JournalLine(
@@ -194,7 +201,6 @@ async def create_journal_entry(
         )
         db.add(line)
 
-        acc = account.scalar_one()
         account_type = acc.account_type
         if account_type in (AccountType.ASSET, AccountType.EXPENSE):
             acc.balance += line_data.debit - line_data.credit
@@ -225,10 +231,10 @@ async def list_journal_entries(
 
     if date_from:
         query = text(str(query) + " AND je.entry_date >= :df")
-        params["df"] = date_from
+        params["df"] = date.fromisoformat(date_from)
     if date_to:
         query = text(str(query) + " AND je.entry_date <= :dt")
-        params["dt"] = date_to
+        params["dt"] = date.fromisoformat(date_to)
 
     query = text(str(query) + " ORDER BY je.created_at DESC LIMIT :lim")
     params["lim"] = limit
@@ -293,6 +299,10 @@ async def get_journal_entry(entry_id: str, db: AsyncSession, current_user: User)
         description=row[3], reference_type=row[4],
         reference_id=row[5], created_by=row[6], created_at=row[7],
         lines=lines,
+        fiscal_year_id=None,
+        period_id=None,
+        is_reversed=False,
+        reversal_entry_id=None,
     )
 
 
@@ -379,10 +389,10 @@ async def account_ledger(
 
     if date_from:
         query = text(str(query) + " AND je.entry_date >= :df")
-        params["df"] = date_from
+        params["df"] = date.fromisoformat(date_from)
     if date_to:
         query = text(str(query) + " AND je.entry_date <= :dt")
-        params["dt"] = date_to
+        params["dt"] = date.fromisoformat(date_to)
 
     query = text(str(query) + " ORDER BY je.entry_date ASC, je.created_at ASC")
 
@@ -429,6 +439,10 @@ async def profit_loss(
         date_to = date.today().isoformat()
     if not date_from:
         date_from = (date.today() - timedelta(days=30)).isoformat()
+    if isinstance(date_from, str):
+        date_from = date.fromisoformat(date_from)
+    if isinstance(date_to, str):
+        date_to = date.fromisoformat(date_to)
 
     revenue = await db.execute(
         text("""
@@ -469,7 +483,7 @@ async def profit_loss(
     ]
 
     result = await db.execute(
-        text("SELECT COALESCE(SUM(total_amount), 0) FROM orders WHERE created_at >= :df AND created_at <= :dt AND status != 'cancelled"),
+        text("SELECT COALESCE(SUM(total_amount), 0) FROM orders WHERE created_at >= :df AND created_at <= :dt AND status != 'cancelled'"),
         {"df": date_from, "dt": date_to},
     )
     order_total = float(result.scalar())
@@ -494,11 +508,11 @@ async def profit_loss(
     net_profit = total_revenue - total_expenses
 
     return ProfitLossResponse(
-        date_from=date_from,
-        date_to=date_to,
-        revenue_items=revenue_items or [ProfitLossItem(account_id="", account_code="4000", account_name="Sales Revenue", amount=order_total)],
+        date_from=date_from.isoformat() if isinstance(date_from, date) else date_from,
+        date_to=date_to.isoformat() if isinstance(date_to, date) else date_to,
+        revenue_items=revenue_items or [ProfitLossItem(account_id=uuid.uuid4(), account_code="4000", account_name="Sales Revenue", amount=order_total)],
         total_revenue=round(total_revenue, 2),
-        expense_items=expense_items or [ProfitLossItem(account_id="", account_code="5000", account_name="Cost of Goods Sold", amount=round(cogs, 2))],
+        expense_items=expense_items or [ProfitLossItem(account_id=uuid.uuid4(), account_code="5000", account_name="Cost of Goods Sold", amount=round(cogs, 2))],
         total_expenses=round(total_expenses, 2),
         gross_profit=round(gross_profit, 2),
         net_profit=round(net_profit, 2),
@@ -570,7 +584,7 @@ async def balance_sheet(
     )
 
 
-@router.get("/cash-book", response_model=CashBookResponse)
+@router.get("/cash-book", response_model=LedgerResponse)
 async def cash_book(
     account_id: str = Query(None),
     date_from: str = Query(None),
@@ -624,7 +638,491 @@ async def purchase_ledger(
     return await account_ledger(str(account.id), date_from, date_to, db, current_user)
 
 
-@router.get("/aging-receivables")
+@router.get("/accounts/{account_id}", response_model=AccountResponse)
+async def get_account(
+    account_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:read")),
+):
+    result = await db.execute(select(Account).where(Account.id == account_id))
+    account = result.scalar_one_or_none()
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    return AccountResponse(
+        id=account.id, code=account.code, name=account.name,
+        account_type=account.account_type.value,
+        parent_id=account.parent_id, description=account.description,
+        is_active=account.is_active, balance=account.balance,
+    )
+
+
+@router.delete("/accounts/{account_id}")
+async def delete_account(
+    account_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:delete")),
+):
+    result = await db.execute(select(Account).where(Account.id == account_id))
+    account = result.scalar_one_or_none()
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    line_count = (await db.execute(select(func.count(JournalLine.id)).where(JournalLine.account_id == account_id))).scalar() or 0
+    if line_count > 0:
+        raise HTTPException(status_code=400, detail=f"Cannot delete: account has {line_count} journal line(s)")
+    await db.delete(account)
+    await db.flush()
+    return {"message": "Account deleted"}
+
+
+@router.get("/journal-entries/{entry_id}", response_model=JournalEntryResponse)
+async def get_journal_entry_route(
+    entry_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:read")),
+):
+    return await get_journal_entry(entry_id, db, current_user)
+
+
+@router.delete("/journal-entries/{entry_id}")
+async def delete_journal_entry(
+    entry_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:delete")),
+):
+    result = await db.execute(select(JournalEntry).where(JournalEntry.id == entry_id))
+    entry = result.scalar_one_or_none()
+    if not entry:
+        raise HTTPException(status_code=404, detail="Journal entry not found")
+    if entry.is_reversed:
+        raise HTTPException(status_code=400, detail="Cannot delete a reversed entry")
+    # Reverse balance updates
+    lines = await db.execute(select(JournalLine).where(JournalLine.entry_id == entry_id))
+    for line in lines.scalars().all():
+        acc = await db.execute(select(Account).where(Account.id == line.account_id))
+        acc_obj = acc.scalar_one_or_none()
+        if acc_obj:
+            if acc_obj.account_type in (AccountType.ASSET, AccountType.EXPENSE):
+                acc_obj.balance -= (line.debit - line.credit)
+            else:
+                acc_obj.balance -= (line.credit - line.debit)
+    await db.delete(entry)
+    await db.flush()
+    return {"message": "Journal entry deleted"}
+
+
+@router.put("/journal-entries/{entry_id}", response_model=JournalEntryResponse)
+async def update_journal_entry(
+    entry_id: str,
+    data: JournalEntryUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:write")),
+):
+    result = await db.execute(
+        select(JournalEntry).options(selectinload(JournalEntry.lines))
+        .where(JournalEntry.id == entry_id)
+    )
+    entry = result.scalar_one_or_none()
+    if not entry:
+        raise HTTPException(status_code=404, detail="Journal entry not found")
+    if entry.is_reversed:
+        raise HTTPException(status_code=400, detail="Cannot update a reversed entry")
+
+    if data.description is not None:
+        entry.description = data.description
+
+    if data.lines is not None:
+        # Reverse old balances
+        for line in entry.lines:
+            acc = await db.execute(select(Account).where(Account.id == line.account_id))
+            acc_obj = acc.scalar_one_or_none()
+            if acc_obj:
+                if acc_obj.account_type in (AccountType.ASSET, AccountType.EXPENSE):
+                    acc_obj.balance -= (line.debit - line.credit)
+                else:
+                    acc_obj.balance -= (line.credit - line.debit)
+        # Delete old lines
+        for line in entry.lines:
+            await db.delete(line)
+        await db.flush()
+
+        total_debit = sum(l.debit for l in data.lines)
+        total_credit = sum(l.credit for l in data.lines)
+        if abs(total_debit - total_credit) > 0.01:
+            raise HTTPException(status_code=400, detail="Debit and credit totals must match")
+
+        for line_data in data.lines:
+            acc = await db.execute(select(Account).where(Account.id == line_data.account_id))
+            acc_obj = acc.scalar_one_or_none()
+            if not acc_obj:
+                raise HTTPException(status_code=404, detail=f"Account {line_data.account_id} not found")
+            line = JournalLine(
+                entry_id=entry.id, account_id=line_data.account_id,
+                debit=line_data.debit, credit=line_data.credit,
+                description=line_data.description,
+            )
+            db.add(line)
+            if acc_obj.account_type in (AccountType.ASSET, AccountType.EXPENSE):
+                acc_obj.balance += line_data.debit - line_data.credit
+            else:
+                acc_obj.balance += line_data.credit - line_data.debit
+
+    await db.flush()
+    return await get_journal_entry(str(entry.id), db, current_user)
+
+
+@router.post("/journal-entries/{entry_id}/reverse", response_model=JournalEntryResponse)
+async def reverse_journal_entry(
+    entry_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:write")),
+):
+    result = await db.execute(
+        select(JournalEntry).options(selectinload(JournalEntry.lines))
+        .where(JournalEntry.id == entry_id)
+    )
+    entry = result.scalar_one_or_none()
+    if not entry:
+        raise HTTPException(status_code=404, detail="Journal entry not found")
+    if entry.is_reversed:
+        raise HTTPException(status_code=400, detail="Entry already reversed")
+
+    reversed_lines = []
+    for line in entry.lines:
+        reversed_lines.append(JournalLineCreate(
+            account_id=str(line.account_id),
+            debit=line.credit,
+            credit=line.debit,
+            description=f"Reversal: {line.description or entry.description}",
+        ))
+
+    reversal_entry = JournalEntry(
+        entry_number=f"REV-{entry.entry_number}",
+        entry_date=date.today(),
+        description=f"Reversal of {entry.entry_number}: {entry.description}",
+        reference_type="reversal",
+        reference_id=entry.id,
+        created_by=current_user.id,
+    )
+    db.add(reversal_entry)
+    await db.flush()
+
+    for line_data in reversed_lines:
+        acc = await db.execute(select(Account).where(Account.id == line_data.account_id))
+        acc_obj = acc.scalar_one_or_none()
+        line = JournalLine(
+            entry_id=reversal_entry.id, account_id=line_data.account_id,
+            debit=line_data.debit, credit=line_data.credit,
+            description=line_data.description,
+        )
+        db.add(line)
+        if acc_obj:
+            if acc_obj.account_type in (AccountType.ASSET, AccountType.EXPENSE):
+                acc_obj.balance += line_data.debit - line_data.credit
+            else:
+                acc_obj.balance += line_data.credit - line_data.debit
+
+    entry.is_reversed = True
+    entry.reversal_entry_id = reversal_entry.id
+    entry.reversal_date = datetime.now(timezone.utc)
+    await db.flush()
+
+    return await get_journal_entry(str(reversal_entry.id), db, current_user)
+
+
+# ─── Cash Flow Statement ──────────────────────────
+
+@router.get("/cash-flow", response_model=CashFlowResponse)
+async def cash_flow(
+    date_from: str = Query(None),
+    date_to: str = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:read")),
+):
+    if not date_to:
+        date_to = date.today().isoformat()
+    if not date_from:
+        date_from = (date.today() - timedelta(days=365)).isoformat()
+    date_from = date.fromisoformat(date_from)
+    date_to = date.fromisoformat(date_to)
+
+    # Operating: revenue - expenses (non-cash adjustments)
+    pl = await profit_loss(date_from, date_to, db, current_user)
+    op_items = [
+        {"label": "Net Profit", "amount": pl.net_profit},
+        {"label": "Depreciation (est. 5% of gross)", "amount": round(pl.cogs * 0.05, 2)},
+    ]
+    operating_total = pl.net_profit + pl.cogs * 0.05
+
+    # Investing: fixed asset changes
+    inv_q = await db.execute(
+        text("SELECT COALESCE(SUM(jl.debit - jl.credit), 0) FROM journal_lines jl JOIN accounts a ON jl.account_id = a.id WHERE a.code LIKE '14%' AND jl.entry_id IN (SELECT id FROM journal_entries WHERE entry_date >= :df AND entry_date <= :dt)"),
+        {"df": date_from, "dt": date_to},
+    )
+    investing_total = float(inv_q.scalar())
+    inv_items = [{"label": "Fixed Asset Changes", "amount": investing_total}]
+
+    # Financing: equity + liability changes
+    fin_q = await db.execute(
+        text("SELECT COALESCE(SUM(jl.credit - jl.debit), 0) FROM journal_lines jl JOIN accounts a ON jl.account_id = a.id WHERE a.account_type IN ('equity', 'liability') AND a.code NOT LIKE '20%' AND jl.entry_id IN (SELECT id FROM journal_entries WHERE entry_date >= :df AND entry_date <= :dt)"),
+        {"df": date_from, "dt": date_to},
+    )
+    financing_total = float(fin_q.scalar())
+    fin_items = [{"label": "Equity & Financing Changes", "amount": financing_total}]
+
+    # Opening cash balance
+    cash_q = await db.execute(
+        text("SELECT COALESCE(SUM(balance), 0) FROM accounts WHERE code LIKE '10%'")
+    )
+    opening_balance = float(cash_q.scalar())
+    closing_balance = opening_balance + operating_total + investing_total + financing_total
+
+    return CashFlowResponse(
+        period_from=date_from.isoformat() if isinstance(date_from, date) else date_from,
+        period_to=date_to.isoformat() if isinstance(date_to, date) else date_to,
+        operating=CashFlowItem(category="Operating Activities", amount=round(operating_total, 2), items=op_items),
+        investing=CashFlowItem(category="Investing Activities", amount=round(investing_total, 2), items=inv_items),
+        financing=CashFlowItem(category="Financing Activities", amount=round(financing_total, 2), items=fin_items),
+        net_cash_flow=round(operating_total + investing_total + financing_total, 2),
+        opening_balance=round(opening_balance, 2),
+        closing_balance=round(closing_balance, 2),
+    )
+
+
+# ─── Fiscal Years ─────────────────────────────────
+
+@router.get("/fiscal-years", response_model=list[FiscalYearResponse])
+async def list_fiscal_years(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:read")),
+):
+    result = await db.execute(
+        select(FiscalYear).options(selectinload(FiscalYear.periods)).order_by(FiscalYear.start_date.desc())
+    )
+    return result.scalars().all()
+
+
+@router.post("/fiscal-years", response_model=FiscalYearResponse, status_code=201)
+async def create_fiscal_year(
+    data: FiscalYearCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:write")),
+):
+    existing = await db.execute(select(FiscalYear).where(FiscalYear.code == data.code))
+    if existing.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="Fiscal year code already exists")
+
+    fy = FiscalYear(
+        name=data.name, code=data.code,
+        start_date=datetime.strptime(data.start_date, "%Y-%m-%d").date(),
+        end_date=datetime.strptime(data.end_date, "%Y-%m-%d").date(),
+    )
+    db.add(fy)
+    await db.flush()
+
+    # Auto-generate monthly periods
+    start = fy.start_date
+    while start < fy.end_date:
+        month_end = date(start.year + (start.month // 12), (start.month % 12) + 1, 1) - timedelta(days=1)
+        if month_end > fy.end_date:
+            month_end = fy.end_date
+        period = AccountingPeriod(
+            fiscal_year_id=fy.id,
+            name=start.strftime("%B %Y"),
+            start_date=start,
+            end_date=month_end,
+        )
+        db.add(period)
+        start = month_end + timedelta(days=1)
+    await db.flush()
+
+    result = await db.execute(
+        select(FiscalYear).options(selectinload(FiscalYear.periods)).where(FiscalYear.id == fy.id)
+    )
+    return result.scalar_one()
+
+
+@router.put("/fiscal-years/{fy_id}", response_model=FiscalYearResponse)
+async def update_fiscal_year(
+    fy_id: str,
+    data: FiscalYearUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:write")),
+):
+    result = await db.execute(
+        select(FiscalYear).options(selectinload(FiscalYear.periods)).where(FiscalYear.id == fy_id)
+    )
+    fy = result.scalar_one_or_none()
+    if not fy:
+        raise HTTPException(status_code=404, detail="Fiscal year not found")
+    if fy.is_closed:
+        raise HTTPException(status_code=400, detail="Cannot update a closed fiscal year")
+
+    if data.name is not None:
+        fy.name = data.name
+    if data.code is not None:
+        fy.code = data.code
+
+    await db.flush()
+    result = await db.execute(
+        select(FiscalYear).options(selectinload(FiscalYear.periods)).where(FiscalYear.id == fy_id)
+    )
+    return result.scalar_one()
+
+
+@router.post("/fiscal-years/{fy_id}/close")
+async def close_fiscal_year(
+    fy_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:write")),
+):
+    result = await db.execute(
+        select(FiscalYear).options(selectinload(FiscalYear.periods)).where(FiscalYear.id == fy_id)
+    )
+    fy = result.scalar_one_or_none()
+    if not fy:
+        raise HTTPException(status_code=404, detail="Fiscal year not found")
+    if fy.is_closed:
+        raise HTTPException(status_code=400, detail="Already closed")
+
+    fy.is_closed = True
+    fy.closed_at = datetime.now(timezone.utc)
+    fy.closed_by = current_user.id
+    for period in fy.periods:
+        period.is_closed = True
+        period.closed_at = datetime.now(timezone.utc)
+        period.closed_by = current_user.id
+    await db.flush()
+    return {"message": "Fiscal year closed", "id": fy_id, "name": fy.name}
+
+
+@router.post("/fiscal-years/{fy_id}/open")
+async def open_fiscal_year(
+    fy_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:write")),
+):
+    result = await db.execute(
+        select(FiscalYear).options(selectinload(FiscalYear.periods)).where(FiscalYear.id == fy_id)
+    )
+    fy = result.scalar_one_or_none()
+    if not fy:
+        raise HTTPException(status_code=404, detail="Fiscal year not found")
+    if not fy.is_closed:
+        raise HTTPException(status_code=400, detail="Fiscal year is not closed")
+
+    fy.is_closed = False
+    fy.closed_at = None
+    fy.closed_by = None
+    for period in fy.periods:
+        period.is_closed = False
+        period.closed_at = None
+        period.closed_by = None
+    await db.flush()
+    return {"message": "Fiscal year reopened", "id": fy_id, "name": fy.name}
+
+
+# ─── Accounting Periods ───────────────────────────
+
+@router.get("/periods", response_model=list[AccountingPeriodResponse])
+async def list_periods(
+    fiscal_year_id: str = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:read")),
+):
+    q = select(AccountingPeriod).order_by(AccountingPeriod.start_date)
+    if fiscal_year_id:
+        q = q.where(AccountingPeriod.fiscal_year_id == fiscal_year_id)
+    result = await db.execute(q)
+    return result.scalars().all()
+
+
+@router.post("/periods/{period_id}/close")
+async def close_period(
+    period_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:write")),
+):
+    result = await db.execute(select(AccountingPeriod).where(AccountingPeriod.id == period_id))
+    period = result.scalar_one_or_none()
+    if not period:
+        raise HTTPException(status_code=404, detail="Period not found")
+    if period.is_closed:
+        raise HTTPException(status_code=400, detail="Period already closed")
+
+    period.is_closed = True
+    period.closed_at = datetime.now(timezone.utc)
+    period.closed_by = current_user.id
+    await db.flush()
+    return {"message": "Period closed", "name": period.name}
+
+
+# ─── Tax Rates ────────────────────────────────────
+
+@router.get("/tax-rates", response_model=list[TaxRateResponse])
+async def list_tax_rates(
+    type: str = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:read")),
+):
+    q = select(TaxRate).order_by(TaxRate.name)
+    if type:
+        q = q.where(TaxRate.type == type)
+    result = await db.execute(q)
+    return result.scalars().all()
+
+
+@router.post("/tax-rates", response_model=TaxRateResponse, status_code=201)
+async def create_tax_rate(
+    data: TaxRateCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:write")),
+):
+    existing = await db.execute(select(TaxRate).where(TaxRate.code == data.code))
+    if existing.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="Tax rate code already exists")
+    tr = TaxRate(**data.model_dump())
+    db.add(tr)
+    await db.flush()
+    await db.refresh(tr)
+    return tr
+
+
+@router.put("/tax-rates/{tr_id}", response_model=TaxRateResponse)
+async def update_tax_rate(
+    tr_id: str,
+    data: TaxRateUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:write")),
+):
+    result = await db.execute(select(TaxRate).where(TaxRate.id == tr_id))
+    tr = result.scalar_one_or_none()
+    if not tr:
+        raise HTTPException(status_code=404, detail="Tax rate not found")
+    for key, val in data.model_dump(exclude_unset=True).items():
+        setattr(tr, key, val)
+    await db.flush()
+    await db.refresh(tr)
+    return tr
+
+
+@router.delete("/tax-rates/{tr_id}")
+async def delete_tax_rate(
+    tr_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("accounting:delete")),
+):
+    result = await db.execute(select(TaxRate).where(TaxRate.id == tr_id))
+    tr = result.scalar_one_or_none()
+    if not tr:
+        raise HTTPException(status_code=404, detail="Tax rate not found")
+    await db.delete(tr)
+    await db.flush()
+    return {"message": "Tax rate deleted"}
+
+
+# ─── Aging & Financial Ratios ─────────────────────
+
+@router.get("/aging-receivables", response_model=AgingResponse)
 async def aging_receivables(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -679,15 +1177,20 @@ async def aging_receivables(
     aging_summary = {"0-30 days": 0, "31-60 days": 0, "61-90 days": 0, "90+ days": 0}
     for i in items:
         aging_summary[i["bucket"]] += i["outstanding"]
-    return {
-        "total_outstanding": sum(i["outstanding"] for i in items),
-        "aging_summary": aging_summary,
-        "at_risk_count": sum(1 for i in items if i["days_overdue"] > 60),
-        "items": items,
-    }
+    return AgingResponse(
+        total_outstanding=sum(i["outstanding"] for i in items),
+        aging_summary=aging_summary,
+        at_risk_count=sum(1 for i in items if i["days_overdue"] > 60),
+        items=[AgingItem(
+            id=i["member_id"], name=i["name"], code=i["membership_number"],
+            phone=i["phone"], outstanding=i["outstanding"],
+            last_transaction_date=i.get("last_order_date"),
+            days_overdue=i["days_overdue"], bucket=i["bucket"],
+        ) for i in items],
+    )
 
 
-@router.get("/aging-payables")
+@router.get("/aging-payables", response_model=AgingResponse)
 async def aging_payables(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -736,15 +1239,20 @@ async def aging_payables(
     aging_summary = {"0-30 days": 0, "31-60 days": 0, "61-90 days": 0, "90+ days": 0}
     for i in items:
         aging_summary[i["bucket"]] += i["due_balance"]
-    return {
-        "total_payable": sum(i["due_balance"] for i in items),
-        "aging_summary": aging_summary,
-        "overdue_count": sum(1 for i in items if i["days_overdue"] > 30),
-        "items": items,
-    }
+    return AgingResponse(
+        total_outstanding=sum(i["due_balance"] for i in items),
+        aging_summary=aging_summary,
+        overdue_count=sum(1 for i in items if i["days_overdue"] > 30),
+        items=[AgingItem(
+            id=i["vendor_id"], name=i["company_name"], code=i.get("contact_person"),
+            phone=i["phone"], outstanding=i["due_balance"],
+            last_transaction_date=i.get("last_po_date"),
+            days_overdue=i["days_overdue"], bucket=i["bucket"],
+        ) for i in items],
+    )
 
 
-@router.get("/financial-ratios")
+@router.get("/financial-ratios", response_model=FinancialRatiosResponse)
 async def financial_ratios(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -766,21 +1274,21 @@ async def financial_ratios(
     cl = float(cl_result.scalar() or 0)
 
     net_profit = total_revenue - total_expenses
-    return {
-        "liquidity": {
+    return FinancialRatiosResponse(
+        liquidity={
             "current_ratio": round(ca / cl, 2) if cl > 0 else None,
             "quick_ratio": round(ca * 0.7 / cl, 2) if cl > 0 else None,
             "working_capital": round(ca - cl, 2),
             "interpretation": f"Current ratio: {'Healthy' if cl > 0 and ca / cl >= 1.5 else 'Needs attention' if cl > 0 and ca / cl >= 1 else 'Critical' if cl > 0 else 'N/A'}",
         },
-        "solvency": {
+        solvency={
             "debt_to_equity": round(total_liabilities / total_equity, 2) if total_equity > 0 else None,
             "interpretation": f"D/E: {'Low risk' if total_equity > 0 and total_liabilities / total_equity <= 1 else 'Moderate' if total_equity > 0 and total_liabilities / total_equity <= 2 else 'High leverage' if total_equity > 0 else 'N/A'}",
         },
-        "profitability": {
+        profitability={
             "net_profit_margin_pct": round(net_profit / total_revenue * 100, 2) if total_revenue > 0 else None,
             "return_on_equity_pct": round(net_profit / total_equity * 100, 2) if total_equity > 0 else None,
             "net_profit": net_profit, "total_revenue": total_revenue, "total_expenses": total_expenses,
         },
-        "summary": {"total_assets": total_assets, "total_liabilities": total_liabilities, "total_equity": total_equity},
-    }
+        summary={"total_assets": total_assets, "total_liabilities": total_liabilities, "total_equity": total_equity},
+    )

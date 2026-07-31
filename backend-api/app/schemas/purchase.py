@@ -82,6 +82,14 @@ class PurchaseReceiptResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class PODashboardResponse(BaseModel):
+    total_pos: int
+    pending_approval: int
+    overdue_deliveries: int
+    received_this_month: float
+    pending_receipt_total: float
+
+
 class VendorPerformanceResponse(BaseModel):
     vendor_id: UUID
     vendor_name: str

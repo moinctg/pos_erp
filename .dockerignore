@@ -1,0 +1,6 @@
+*
+!frontend-member/
+!docker/Dockerfile.storefront
+frontend-member/node_modules/
+frontend-member/.next/
+frontend-member/.git/

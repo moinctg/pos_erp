@@ -5,11 +5,11 @@ from datetime import datetime, timezone, date, timedelta
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.models.notification import Notification, NotificationStatus, Campaign, NotificationType, CampaignStatus
-from app.models.member import Member, MembershipStatus, MemberContribution
-from app.models.order import Order, OrderItem
-from app.models.monthly_obligation import MonthlyObligation, ObligationStatus
-from app.models.loyalty import LoyaltyTransaction
+from app.models.notification import Notification, Campaign, NotificationType, CampaignStatus
+from app.models.member import Member, MembershipStatus
+from app.models.order import Order
+
+
 from app.models.user import User
 from app.schemas.crm import (
     CampaignCreate, CampaignUpdate, CampaignResponse,
@@ -159,16 +159,16 @@ async def send_campaign_endpoint(
 
 
 async def _send_campaign_bg(campaign: Campaign, recipients: list):
-    from app.core.database import async_session_factory
+    from app.core.database import async_session
     from app.models.notification import CampaignStatus
-    async with async_session_factory() as db:
+    async with async_session() as db:
         try:
             result = await send_campaign(campaign, recipients, db)
             campaign.status = CampaignStatus.SENT
             await db.commit()
         except Exception:
             await db.rollback()
-            async with async_session_factory() as db2:
+            async with async_session() as db2:
                 c = await db2.execute(select(Campaign).where(Campaign.id == campaign.id))
                 c = c.scalar_one_or_none()
                 if c:
@@ -224,8 +224,8 @@ async def send_notification_endpoint(
 
 
 async def _send_single_notification_bg(notification: Notification):
-    from app.core.database import async_session_factory
-    async with async_session_factory() as db:
+    from app.core.database import async_session
+    async with async_session() as db:
         try:
             await send_notification(notification, db)
             await db.commit()
@@ -309,7 +309,7 @@ async def member_lifetime_value(
                    COALESCE(m.total_purchases / NULLIF(m.purchase_count, 0), 0) as avg_order_value,
                    m.total_contribution, m.loyalty_points,
                    CASE
-                       WHEN m.purchase_count = 0 THEN 0
+                       WHEN m.purchase_count = 0 THEN 'none'
                        WHEN m.purchase_count <= 5 THEN 'low'
                        WHEN m.purchase_count <= 20 THEN 'medium'
                        ELSE 'high'

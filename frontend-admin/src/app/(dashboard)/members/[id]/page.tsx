@@ -1,21 +1,71 @@
 'use client'
 
+import { useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { membersAPI } from '@/lib/api'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { Card } from '@/components/ui/Card'
-import { ArrowLeft, Printer, Download, CheckCircle, User, Phone, Mail, MapPin, CreditCard, Award, ShoppingBag, Calendar } from 'lucide-react'
+import { ArrowLeft, Printer, Download, CheckCircle, User, Phone, Mail, MapPin, CreditCard, Award, ShoppingBag, Calendar, Plus, Minus, DollarSign, History, Star, RefreshCw } from 'lucide-react'
 import Image from 'next/image'
 import QRCode from 'qrcode.react'
+import { toast } from 'sonner'
 
 export default function MemberDetailPage() {
   const { id } = useParams()
   const router = useRouter()
+  const queryClient = useQueryClient()
+
+  const [pointsModal, setPointsModal] = useState(false)
+  const [pointsType, setPointsType] = useState<'add' | 'remove'>('add')
+  const [pointsAmount, setPointsAmount] = useState(0)
+  const [pointsReason, setPointsReason] = useState('')
+  const [creditModal, setCreditModal] = useState(false)
+  const [newCreditLimit, setNewCreditLimit] = useState(0)
+  const [creditReason, setCreditReason] = useState('')
+  const [showPointsLog, setShowPointsLog] = useState(false)
+  const [showCreditLog, setShowCreditLog] = useState(false)
 
   const { data: member, isLoading } = useQuery({
     queryKey: ['member', id],
     queryFn: () => membersAPI.get(id as string).then(r => r.data),
+  })
+
+  const { data: pointsLogs } = useQuery({
+    queryKey: ['member-points-logs', id],
+    queryFn: () => membersAPI.getPointsLogs(id as string).then(r => r.data),
+    enabled: showPointsLog,
+  })
+
+  const { data: creditLogs } = useQuery({
+    queryKey: ['member-credit-logs', id],
+    queryFn: () => membersAPI.getCreditLogs(id as string).then(r => r.data),
+    enabled: showCreditLog,
+  })
+
+  const addPointsMutation = useMutation({
+    mutationFn: (params: any) => membersAPI.addPoints(id as string, params),
+    onSuccess: (res) => {
+      toast.success(res.data.message)
+      queryClient.invalidateQueries({ queryKey: ['member', id] })
+      queryClient.invalidateQueries({ queryKey: ['member-points-logs', id] })
+      setPointsModal(false)
+      setPointsAmount(0)
+      setPointsReason('')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
+  })
+
+  const updateCreditMutation = useMutation({
+    mutationFn: (params: any) => membersAPI.updateCredit(id as string, params),
+    onSuccess: (res) => {
+      toast.success(res.data.message)
+      queryClient.invalidateQueries({ queryKey: ['member', id] })
+      queryClient.invalidateQueries({ queryKey: ['member-credit-logs', id] })
+      setCreditModal(false)
+      setCreditReason('')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed'),
   })
 
   const handlePrint = () => window.print()
@@ -102,16 +152,6 @@ export default function MemberDetailPage() {
             </div>
           </Card>
 
-          <Card className="p-4">
-            <h3 className="font-semibold text-sm mb-3 flex items-center gap-2"><CreditCard className="w-4 h-4" /> Financial</h3>
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between"><span className="text-gray-500">Credit Limit</span><span className="font-medium">{formatCurrency(member.credit_limit)}</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">Monthly Contribution</span><span>{formatCurrency(member.monthly_contribution)}</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">Total Contribution</span><span>{formatCurrency(member.total_contribution)}</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">Total Purchases</span><span>{formatCurrency(member.total_purchases)}</span></div>
-            </div>
-          </Card>
-
           {member.member_card && (
             <Card className="p-4">
               <h3 className="font-semibold text-sm mb-3 flex items-center gap-2"><Award className="w-4 h-4" /> Membership Card</h3>
@@ -126,6 +166,99 @@ export default function MemberDetailPage() {
               </div>
             </Card>
           )}
+        </div>
+
+        {/* Points & Credit Management */}
+        <div className="px-6 pb-6 space-y-4">
+          {/* Points Management */}
+          <Card className="p-4">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-semibold flex items-center gap-2"><Star className="w-4 h-4 text-yellow-500" /> Points Management</h3>
+              <div className="flex gap-2">
+                <button onClick={() => { setPointsType('add'); setPointsModal(true) }}
+                  className="flex items-center gap-1 px-3 py-1.5 bg-green-600 text-white rounded-lg text-xs hover:bg-green-700">
+                  <Plus className="w-3 h-3" /> Add Points
+                </button>
+                <button onClick={() => { setPointsType('remove'); setPointsModal(true) }}
+                  className="flex items-center gap-1 px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs hover:bg-red-700">
+                  <Minus className="w-3 h-3" /> Remove Points
+                </button>
+                <button onClick={() => setShowPointsLog(!showPointsLog)}
+                  className="flex items-center gap-1 px-3 py-1.5 bg-gray-100 rounded-lg text-xs hover:bg-gray-200">
+                  <History className="w-3 h-3" /> {showPointsLog ? 'Hide' : 'Log'}
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center gap-4 text-sm">
+              <div className="p-3 bg-yellow-50 rounded-xl">
+                <p className="text-xs text-gray-500">Current Balance</p>
+                <p className="text-2xl font-bold text-yellow-600">{member.loyalty_points ?? 0}</p>
+              </div>
+            </div>
+            {showPointsLog && (
+              <div className="mt-3 border-t pt-3 max-h-48 overflow-y-auto space-y-2">
+                {pointsLogs?.items?.length > 0 ? pointsLogs.items.map((log: any) => (
+                  <div key={log.id} className="flex items-center justify-between text-xs p-2 bg-gray-50 rounded-lg">
+                    <div>
+                      <span className={`font-medium ${log.points > 0 ? 'text-green-600' : 'text-red-600'}`}>
+                        {log.points > 0 ? '+' : ''}{log.points} points
+                      </span>
+                      <span className="text-gray-400 ml-2">{log.reason}</span>
+                    </div>
+                    <span className="text-gray-400">{log.created_at ? formatDate(log.created_at) : ''}</span>
+                  </div>
+                )) : <p className="text-xs text-gray-400 text-center py-2">No points history</p>}
+              </div>
+            )}
+          </Card>
+
+          {/* Credit Management */}
+          <Card className="p-4">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-semibold flex items-center gap-2"><DollarSign className="w-4 h-4 text-green-500" /> Credit Management</h3>
+              <div className="flex gap-2">
+                <button onClick={() => { setNewCreditLimit(member.credit_limit); setCreditModal(true) }}
+                  className="flex items-center gap-1 px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs hover:bg-blue-700">
+                  <RefreshCw className="w-3 h-3" /> Update Limit
+                </button>
+                <button onClick={() => setShowCreditLog(!showCreditLog)}
+                  className="flex items-center gap-1 px-3 py-1.5 bg-gray-100 rounded-lg text-xs hover:bg-gray-200">
+                  <History className="w-3 h-3" /> {showCreditLog ? 'Hide' : 'Log'}
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-4 text-sm">
+              {[
+                { label: 'Current Limit', value: formatCurrency(member.credit_limit), color: 'text-blue-600' },
+                { label: 'Balance Used', value: formatCurrency(member.credit_balance || 0), color: 'text-orange-600' },
+                { label: 'Available', value: formatCurrency((member.credit_limit || 0) - (member.credit_balance || 0)), color: 'text-green-600' },
+              ].map(({ label, value, color }) => (
+                <div key={label} className="p-3 bg-gray-50 rounded-xl">
+                  <p className="text-xs text-gray-500">{label}</p>
+                  <p className={`text-lg font-bold ${color}`}>{value}</p>
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-4 mt-3 text-sm">
+              <div className="flex justify-between p-2 bg-gray-50 rounded-lg"><span className="text-gray-500">Monthly Contribution</span><span className="font-medium">{formatCurrency(member.monthly_contribution)}</span></div>
+              <div className="flex justify-between p-2 bg-gray-50 rounded-lg"><span className="text-gray-500">Total Contribution</span><span className="font-medium">{formatCurrency(member.total_contribution)}</span></div>
+              <div className="flex justify-between p-2 bg-gray-50 rounded-lg"><span className="text-gray-500">Total Purchases</span><span className="font-medium">{formatCurrency(member.total_purchases)}</span></div>
+              <div className="flex justify-between p-2 bg-gray-50 rounded-lg"><span className="text-gray-500">Purchase Count</span><span className="font-medium">{member.purchase_count || 0}</span></div>
+            </div>
+            {showCreditLog && (
+              <div className="mt-3 border-t pt-3 max-h-48 overflow-y-auto space-y-2">
+                {creditLogs?.items?.length > 0 ? creditLogs.items.map((log: any) => (
+                  <div key={log.id} className="flex items-center justify-between text-xs p-2 bg-gray-50 rounded-lg">
+                    <div>
+                      <span className="font-medium text-blue-600">{formatCurrency(log.previous_limit || 0)} → {formatCurrency(log.new_limit)}</span>
+                      <span className="text-gray-400 ml-2">{log.reason}</span>
+                    </div>
+                    <span className="text-gray-400">{log.created_at ? formatDate(log.created_at) : ''}</span>
+                  </div>
+                )) : <p className="text-xs text-gray-400 text-center py-2">No credit history</p>}
+              </div>
+            )}
+          </Card>
         </div>
 
         {member.family_members?.length > 0 && (
@@ -143,6 +276,80 @@ export default function MemberDetailPage() {
           </div>
         )}
       </div>
+
+      {/* Points Modal */}
+      {pointsModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setPointsModal(false)}>
+          <div className="bg-white rounded-2xl p-6 w-full max-w-md mx-4 shadow-2xl" onClick={e => e.stopPropagation()}>
+            <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
+              <Star className={`w-5 h-5 ${pointsType === 'add' ? 'text-green-500' : 'text-red-500'}`} />
+              {pointsType === 'add' ? 'Add Points' : 'Remove Points'}
+            </h3>
+            <p className="text-sm text-gray-500 mb-4">Current balance: <strong>{member.loyalty_points}</strong> points</p>
+            <div className="space-y-3">
+              <div>
+                <label className="text-sm text-gray-600">Points</label>
+                <input type="number" value={pointsAmount} onChange={e => setPointsAmount(Number(e.target.value))}
+                  className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-200" min={1} />
+              </div>
+              <div>
+                <label className="text-sm text-gray-600">Reason</label>
+                <input type="text" value={pointsReason} onChange={e => setPointsReason(e.target.value)}
+                  placeholder="e.g. Monthly bonus, Purchase reward"
+                  className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-200" />
+              </div>
+              <div className="flex gap-2 pt-2">
+                <button onClick={() => setPointsModal(false)} className="flex-1 px-4 py-2 border rounded-lg text-sm hover:bg-gray-50">Cancel</button>
+                <button onClick={() => addPointsMutation.mutate({
+                  points: pointsType === 'add' ? pointsAmount : -pointsAmount,
+                  reason: pointsReason || 'Manual adjustment',
+                  type: 'manual',
+                })}
+                  disabled={!pointsAmount || addPointsMutation.isPending}
+                  className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 disabled:opacity-50">
+                  {addPointsMutation.isPending ? 'Processing...' : 'Confirm'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Credit Modal */}
+      {creditModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setCreditModal(false)}>
+          <div className="bg-white rounded-2xl p-6 w-full max-w-md mx-4 shadow-2xl" onClick={e => e.stopPropagation()}>
+            <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
+              <DollarSign className="w-5 h-5 text-blue-500" /> Update Credit Limit
+            </h3>
+            <p className="text-sm text-gray-500 mb-4">Current limit: <strong>{formatCurrency(member.credit_limit)}</strong></p>
+            <div className="space-y-3">
+              <div>
+                <label className="text-sm text-gray-600">New Credit Limit</label>
+                <input type="number" value={newCreditLimit} onChange={e => setNewCreditLimit(Number(e.target.value))}
+                  className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-200" min={0} step={100} />
+              </div>
+              <div>
+                <label className="text-sm text-gray-600">Reason</label>
+                <input type="text" value={creditReason} onChange={e => setCreditReason(e.target.value)}
+                  placeholder="e.g. Increased due to good payment history"
+                  className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-200" />
+              </div>
+              <div className="flex gap-2 pt-2">
+                <button onClick={() => setCreditModal(false)} className="flex-1 px-4 py-2 border rounded-lg text-sm hover:bg-gray-50">Cancel</button>
+                <button onClick={() => updateCreditMutation.mutate({
+                  credit_limit: newCreditLimit,
+                  reason: creditReason || 'Manual adjustment',
+                })}
+                  disabled={updateCreditMutation.isPending}
+                  className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 disabled:opacity-50">
+                  {updateCreditMutation.isPending ? 'Processing...' : 'Update'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
