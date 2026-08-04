@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { productsAPI, posAPI, membersAPI, couponsAPI } from '@/lib/api'
+import { productsAPI, posAPI, membersAPI, couponsAPI, customersAPI } from '@/lib/api'
 import { formatCurrency } from '@/lib/utils'
 import { Card } from '@/components/ui/Card'
 import { toast } from 'sonner'
@@ -63,7 +63,7 @@ export default function POSPage() {
     const timer = setTimeout(async () => {
       setSearchingCustomer(true)
       try {
-        const res = await membersAPI.list({ search: customerPhoneSearch, size: 10 })
+        const res = await customersAPI.list({ search: customerPhoneSearch, size: 10 })
         setCustomerSearchResults(res.data.items || [])
       } catch { setCustomerSearchResults([]) }
       finally { setSearchingCustomer(false) }
@@ -162,13 +162,17 @@ export default function POSPage() {
     try {
       const res = await membersAPI.list({ search: q, size: 5 })
       if (res.data.items?.length > 0) {
-        const member = res.data.items[0]
-        setMemberInfo(member)
-        toast.success(`Member: ${member.full_name}`)
+      const member = res.data.items[0]
+      setMemberInfo(member)
+      if (member.status === 'active') {
+        toast.success(`Member: ${member.full_name} (verified)`)
         setCart((prev) => prev.map((item) => ({
           ...item, unit_price: item.member_price || item.unit_price, is_member_price: true,
           total_price: item.quantity * (item.member_price || item.unit_price),
         })))
+      } else {
+        toast.warning(`Member "${member.full_name}" is not verified (${member.status}) — no member facilities applied`)
+      }
         setCustomerInfo((prev) => ({
           ...prev, name: member.full_name || prev.name, phone: member.phone || prev.phone,
           email: member.email || prev.email, address: member.present_address || member.permanent_address || prev.address,
@@ -233,9 +237,14 @@ export default function POSPage() {
     if (cart.length === 0) { toast.error('Cart is empty'); return }
     if (paymentMethod === 'cash' && cashReceived < payable) { toast.error('Insufficient cash received'); return }
 
+    if (paymentMethod === 'member_credit') {
+      if (!memberInfo) { toast.error('Credit order requires a member — select and verify a member first'); return }
+      if (memberInfo.status !== 'active') { toast.error(`Member "${memberInfo.full_name}" is not verified (status: ${memberInfo.status}). Approve the member first.`); return }
+    }
+
     const orderData = {
       order_type: 'pos',
-      member_id: memberInfo?.id || null,
+      member_id: memberInfo?.status === 'active' ? memberInfo?.id : null,
       customer_name: customerInfo.name || memberInfo?.full_name || 'Walk-in Customer',
       customer_phone: customerInfo.phone || memberInfo?.phone || null,
       customer_email: customerInfo.email || null,
@@ -379,7 +388,7 @@ export default function POSPage() {
 
         <div className="grid grid-cols-5 gap-2 overflow-y-auto max-h-48">
           {quickProducts?.items?.slice(0, 30).map((product: any) => (
-            <button key={product.id} onClick={() => addToCart(product, !!memberInfo)}
+            <button key={product.id} onClick={() => addToCart(product, !!memberInfo && memberInfo.status === 'active')}
               className="p-2 border rounded-lg text-xs text-left hover:bg-blue-50 hover:border-blue-300 transition text-center">
               <p className="font-medium truncate">{product.name}</p>
               <p className="text-blue-600 font-bold mt-1">{formatCurrency(product.selling_price)}</p>
@@ -398,7 +407,7 @@ export default function POSPage() {
         {searchTerm && searchResults?.items && (
           <Card className="max-h-48 overflow-y-auto">
             {searchResults.items.map((product: any) => (
-              <div key={product.id} onClick={() => { addToCart(product, !!memberInfo); setSearchTerm('') }}
+              <div key={product.id} onClick={() => { addToCart(product, !!memberInfo && memberInfo.status === 'active'); setSearchTerm('') }}
                 className="flex items-center justify-between px-4 py-2.5 hover:bg-gray-50 cursor-pointer border-b">
                 <div><p className="font-medium text-sm">{product.name}</p><p className="text-xs text-gray-400">{product.sku}</p></div>
                 <div className="text-right">
@@ -524,10 +533,9 @@ export default function POSPage() {
                       <button key={m.id} type="button"
                         className="w-full text-left px-3 py-2 hover:bg-blue-50 text-sm border-b last:border-0"
                         onClick={() => {
-                          setCustomerInfo({ name: m.full_name || '', phone: m.phone || '', email: m.email || '', address: (m.present_address || m.permanent_address || ''), birthday: m.date_of_birth || '', gender: m.gender || '', notes: '' })
+                          setCustomerInfo({ name: m.name || m.full_name || '', phone: m.phone || '', email: m.email || '', address: m.address || '', birthday: m.birthday || '', gender: m.gender || '', notes: m.notes || '' })
                           setCustomerPhoneSearch(''); setCustomerSearchResults([])
-                          if (m.id) { setMemberId(m.phone || m.member_id || ''); lookupMember(m.phone || m.member_id) }
-                          toast.success(`Found: ${m.full_name}`)
+                          toast.success(`Found customer: ${m.name || m.full_name}`)
                         }}>
                         <span className="font-medium">{m.full_name}</span><span className="text-gray-400 ml-2 text-xs">{m.phone}</span>
                       </button>
@@ -554,11 +562,12 @@ export default function POSPage() {
             <label className="block text-sm font-medium text-gray-700 mb-2">Payment Method</label>
             <div className="grid grid-cols-2 gap-2">
               {[
-                { value: 'cash', label: '💵 Cash' }, { value: 'bkash', label: '📱 bKash' },
-                { value: 'nagad', label: '📱 Nagad' }, { value: 'rocket', label: '🚀 Rocket' },
+                // {  }, { value: 'bkash', label: '📱 bKash' },
+                {value: 'cash', label: '💵 Cash'} , { value: 'member_credit', label: '📋 Credit' } ,
+                // { value: 'nagad', label: '📱 Nagad' }, { value: 'rocket', label: '🚀 Rocket' },
                 { value: 'bangla_qr', label: '📲 Bangla QR' }, { value: 'sslcommerz', label: '🔒 SSL Commerz' },
-                { value: 'card', label: '💳 Card' }, { value: 'bank', label: '🏦 Bank' },
-                { value: 'member_credit', label: '📋 Credit' },
+                // { value: 'card', label: '💳 Card' }, { value: 'bank', label: '🏦 Bank' },
+               
               ].map((method) => (
                 <button key={method.value} onClick={() => setPaymentMethod(method.value)}
                   className={`px-3 py-2 text-sm rounded-lg border transition ${paymentMethod === method.value ? 'bg-blue-600 text-white border-blue-600' : 'hover:bg-gray-50'}`}>
@@ -576,6 +585,26 @@ export default function POSPage() {
                 placeholder="Enter whole taka amount" className="w-full px-3 py-2 border rounded-lg text-sm" />
               {cashReceived >= payable && (
                 <div className="flex justify-between text-sm font-medium text-green-600"><span>Change</span><span>{formatCurrency(cashReceived - payable)}</span></div>
+              )}
+            </div>
+          )}
+
+          {paymentMethod === 'member_credit' && (
+            <div className="mt-3 space-y-2">
+              {memberInfo ? (
+                memberInfo.status === 'active' ? (
+                  <div className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-lg p-2.5">
+                    ✓ Verified member — credit will be added to balance
+                  </div>
+                ) : (
+                  <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+                    ⚠ Member "{memberInfo.full_name}" is not verified (status: {memberInfo.status}). Approve the member in User Management before a credit order.
+                  </div>
+                )
+              ) : (
+                <div className="text-sm text-orange-700 bg-orange-50 border border-orange-200 rounded-lg p-2.5">
+                  Credit order requires a verified member. Select a member by ID/phone above.
+                </div>
               )}
             </div>
           )}

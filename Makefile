@@ -7,6 +7,7 @@
 
 DC = docker compose
 DC_FILE = -f docker/docker-compose.yml
+DC_OVERRIDE = -f docker/docker-compose.override.yml
 DC_PROD = -f docker/docker-compose.yml -f docker/docker-compose.prod.yml
 
 help: ## Show this help
@@ -15,14 +16,20 @@ help: ## Show this help
 
 # ─── Development ───────────────────────────────────────────────────────────
 
-dev: ## Start development environment
-	$(DC) $(DC_FILE) up -d
+dev: ## Start development environment (core: postgres, redis, backend, admin frontend)
+	$(DC) $(DC_FILE) $(DC_OVERRIDE) up -d
+
+dev-full: ## Start full dev stack (adds storefront, nginx, rabbitmq, minio, ai-service)
+	$(DC) $(DC_FILE) $(DC_OVERRIDE) --profile full up -d
+
+dev-fast: ## Start dev with FAST admin frontend (prod build, no hot reload) - best for low-RAM machines
+	$(DC) $(DC_FILE) $(DC_OVERRIDE) -f docker/docker-compose.fast.yml up -d
 
 dev-logs: ## Start dev with logs attached
-	$(DC) $(DC_FILE) up
+	$(DC) $(DC_FILE) $(DC_OVERRIDE) up
 
 dev-build: ## Build and start dev environment
-	$(DC) $(DC_FILE) up -d --build
+	$(DC) $(DC_FILE) $(DC_OVERRIDE) up -d --build
 
 stop: ## Stop all containers
 	$(DC) $(DC_FILE) down

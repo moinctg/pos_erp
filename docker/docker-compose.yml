@@ -10,6 +10,7 @@ services:
       POSTGRES_PASSWORD: pos_erp_pass
       POSTGRES_INITDB_ARGS: "--encoding=UTF8"
       POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_LOG_MIN_MESSAGES: warning
     ports:
       - "5432:5432"
     volumes:
@@ -19,6 +20,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    mem_limit: 512m
+    mem_reservation: 256m
     restart: unless-stopped
 
   redis:
@@ -33,6 +36,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 3
+    mem_limit: 256m
+    mem_reservation: 64m
     restart: unless-stopped
 
   rabbitmq:
@@ -44,6 +49,8 @@ services:
     ports:
       - "5672:5672"
       - "15672:15672"
+    mem_limit: 384m
+    mem_reservation: 128m
     restart: unless-stopped
 
   minio:
@@ -58,6 +65,8 @@ services:
       - "9001:9001"
     volumes:
       - minio_data:/data
+    mem_limit: 384m
+    mem_reservation: 128m
     restart: unless-stopped
 
   backend-api:
@@ -94,6 +103,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    mem_limit: 1g
+    mem_reservation: 512m
     restart: unless-stopped
 
   frontend-admin:
@@ -106,11 +117,14 @@ services:
     container_name: pos_erp_frontend
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+      NODE_OPTIONS: --max-old-space-size=1024
     ports:
       - "3000:3000"
     volumes:
       - ../frontend-admin/src:/app/src
       - ../frontend-admin/public:/app/public
+    mem_limit: 1536m
+    mem_reservation: 768m
     depends_on:
       - backend-api
     restart: unless-stopped
@@ -125,11 +139,14 @@ services:
     container_name: pos_erp_storefront
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+      NODE_OPTIONS: --max-old-space-size=1024
     ports:
       - "3001:3001"
     volumes:
       - ../frontend-member/src:/app/src
       - ../frontend-member/public:/app/public
+    mem_limit: 1536m
+    mem_reservation: 768m
     depends_on:
       - backend-api
     restart: unless-stopped
@@ -146,6 +163,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ports:
       - "8001:8001"
+    mem_limit: 1g
+    mem_reservation: 512m
     restart: unless-stopped
 
   nginx:
@@ -161,6 +180,8 @@ services:
       - backend-api
       - frontend-admin
       - frontend-member
+    mem_limit: 128m
+    mem_reservation: 64m
     restart: unless-stopped
 
 volumes:

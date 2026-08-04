@@ -25,6 +25,10 @@ export default function MemberDetailPage() {
   const [creditReason, setCreditReason] = useState('')
   const [showPointsLog, setShowPointsLog] = useState(false)
   const [showCreditLog, setShowCreditLog] = useState(false)
+  const [payDueModal, setPayDueModal] = useState(false)
+  const [payDueAmount, setPayDueAmount] = useState(0)
+  const [payDueMethod, setPayDueMethod] = useState('cash')
+  const [payDueNotes, setPayDueNotes] = useState('')
 
   const { data: member, isLoading } = useQuery({
     queryKey: ['member', id],
@@ -41,6 +45,26 @@ export default function MemberDetailPage() {
     queryKey: ['member-credit-logs', id],
     queryFn: () => membersAPI.getCreditLogs(id as string).then(r => r.data),
     enabled: showCreditLog,
+  })
+
+  const { data: dues } = useQuery({
+    queryKey: ['member-dues', id],
+    queryFn: () => membersAPI.getDues(id as string).then(r => r.data),
+    enabled: payDueModal,
+  })
+
+  const payDueMutation = useMutation({
+    mutationFn: (data: any) => membersAPI.payDue(id as string, data),
+    onSuccess: (res) => {
+      toast.success(res.data.message)
+      queryClient.invalidateQueries({ queryKey: ['member', id] })
+      queryClient.invalidateQueries({ queryKey: ['member-dues', id] })
+      queryClient.invalidateQueries({ queryKey: ['member-credit-logs', id] })
+      setPayDueModal(false)
+      setPayDueAmount(0)
+      setPayDueNotes('')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Payment failed'),
   })
 
   const addPointsMutation = useMutation({
@@ -85,6 +109,10 @@ export default function MemberDetailPage() {
           <ArrowLeft className="w-4 h-4" /> Back
         </button>
         <div className="flex gap-2">
+          <button onClick={() => { setPayDueAmount(member.credit_balance || 0); setPayDueModal(true) }}
+            className="flex items-center gap-1.5 px-3 py-2 bg-orange-500 text-white rounded-lg text-sm hover:bg-orange-600">
+            <DollarSign className="w-4 h-4" /> Collect Due
+          </button>
           <button onClick={handlePrint} className="flex items-center gap-1.5 px-3 py-2 bg-gray-100 rounded-lg text-sm hover:bg-gray-200">
             <Printer className="w-4 h-4" /> Print
           </button>
@@ -344,6 +372,75 @@ export default function MemberDetailPage() {
                   disabled={updateCreditMutation.isPending}
                   className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 disabled:opacity-50">
                   {updateCreditMutation.isPending ? 'Processing...' : 'Update'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pay Due Modal */}
+      {payDueModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setPayDueModal(false)}>
+          <div className="bg-white rounded-2xl p-6 w-full max-w-md mx-4 max-h-[90vh] overflow-y-auto shadow-2xl" onClick={e => e.stopPropagation()}>
+            <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
+              <DollarSign className="w-5 h-5 text-orange-500" /> Collect Due Payment
+            </h3>
+            <div className="text-sm space-y-2 mb-4">
+              <div className="flex justify-between"><span className="text-gray-500">Member</span><span className="font-medium">{member.full_name}</span></div>
+              <div className="flex justify-between"><span className="text-gray-500">Credit Balance</span><span className="font-bold text-red-600">{formatCurrency(member.credit_balance || 0)}</span></div>
+            </div>
+
+            {dues?.orders?.length > 0 && (
+              <div className="mb-4 border rounded-lg overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="text-left px-3 py-2 font-medium">Order</th>
+                      <th className="text-right px-3 py-2 font-medium">Total</th>
+                      <th className="text-right px-3 py-2 font-medium">Due</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dues.orders.map((o: any) => (
+                      <tr key={o.id} className="border-t">
+                        <td className="px-3 py-2 font-mono">{o.order_number}</td>
+                        <td className="px-3 py-2 text-right">{formatCurrency(o.total_amount)}</td>
+                        <td className="px-3 py-2 text-right font-medium text-red-600">{formatCurrency(o.due_amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-sm text-gray-600">Payment Amount (৳)</label>
+                <input type="number" min="1" step="1" value={payDueAmount || ''} onChange={e => setPayDueAmount(Math.round(Number(e.target.value)))}
+                  className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-orange-200" />
+              </div>
+              <div>
+                <label className="text-sm text-gray-600">Payment Method</label>
+                <select value={payDueMethod} onChange={e => setPayDueMethod(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-orange-200">
+                  <option value="cash">Cash</option>
+                  <option value="mobile_banking">Mobile Banking</option>
+                  <option value="card">Card</option>
+                  <option value="bank">Bank</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-sm text-gray-600">Notes</label>
+                <input type="text" value={payDueNotes} onChange={e => setPayDueNotes(e.target.value)}
+                  placeholder="e.g. Partial payment at counter" className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-orange-200" />
+              </div>
+              <div className="flex gap-2 pt-2">
+                <button onClick={() => setPayDueModal(false)} className="flex-1 px-4 py-2 border rounded-lg text-sm hover:bg-gray-50">Cancel</button>
+                <button onClick={() => payDueMutation.mutate({ amount: payDueAmount, payment_method: payDueMethod, notes: payDueNotes })}
+                  disabled={!payDueAmount || payDueAmount <= 0 || payDueMutation.isPending}
+                  className="flex-1 px-4 py-2 bg-orange-500 text-white rounded-lg text-sm hover:bg-orange-600 disabled:opacity-50">
+                  {payDueMutation.isPending ? 'Processing...' : 'Confirm Payment'}
                 </button>
               </div>
             </div>

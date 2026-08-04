@@ -1,0 +1,14 @@
+# Fast local mode: runs the admin frontend as a PRODUCTION build (next build + next start)
+# instead of the dev server. No hot reload, but pages are pre-compiled -> instant loads
+# and ~10x lower memory, ideal for low-RAM machines.
+#
+# Usage: docker compose -f docker/docker-compose.yml -f docker/docker-compose.override.yml -f docker/docker-compose.fast.yml up -d
+#        make dev-fast
+services:
+  frontend-admin:
+    command: ["sh", "-c", "pnpm build && pnpm start"]
+    environment:
+      NEXT_IGNORE_TS: "1"
+      NODE_OPTIONS: --max-old-space-size=1536
+    mem_limit: 2g
+    mem_reservation: 768m

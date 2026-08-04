@@ -79,12 +79,21 @@ Located in: `backend-api/app/api/endpoints/permissions.py`, `backend-api/app/mod
 ### Quick Start
 
 ```bash
-make dev          # Start dev environment
+make dev          # Start dev (core: postgres, redis, backend, admin frontend)
+make dev-full     # Start FULL dev stack (adds storefront, nginx, rabbitmq, minio, ai)
 make dev-build    # Build and start
 make stop         # Stop all containers
 make logs         # Tail all logs
 make logs-backend # Tail backend logs only
 ```
+
+### Memory Limits & the `full` profile
+
+- Every service has an enforced `mem_limit` / `mem_reservation` (plain `docker compose`, not Swarm — these are the only ones `docker compose up` honors; `deploy.resources` is silently ignored outside Swarm).
+- Non-essential services (`frontend-member`, `nginx`, `rabbitmq`, `minio`, `ai-service`) are gated behind the `full` profile via `docker/docker-compose.override.yml`, so the default `make dev` runs only 4 containers. This avoids OOM on low-RAM hosts and the two `next dev` servers no longer run side by side.
+- `frontend-admin` / `frontend-member` set `NODE_OPTIONS=--max-old-space-size=1024` to cap the Node heap.
+- Production (`docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml`) starts ALL services (profiles are not applied) with the same memory limits.
+- If the stack OOM-crashes with `ENOMEM: not enough memory, scandir ...`, the host RAM is exhausted (not the container): increase the Windows pagefile / Docker Desktop VM RAM, or use `make dev` (core only).
 
 ### Testing
 

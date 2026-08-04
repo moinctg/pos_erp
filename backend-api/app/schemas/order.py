@@ -74,6 +74,7 @@ class OrderResponse(BaseModel):
     order_type: str
     status: str
     member_id: Optional[UUID]
+    customer_id: Optional[UUID]
     customer_name: Optional[str]
     customer_phone: Optional[str]
     customer_email: Optional[str]

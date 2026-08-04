@@ -89,7 +89,18 @@ export default function OrdersPage() {
                       }`}>{order.status}</span>
                     </td>
                     <td className="px-4 py-3 text-right font-medium">{formatCurrency(order.total_amount)}</td>
-                    <td className="px-4 py-3 text-xs capitalize">{order.payment_method?.replace('_', ' ')}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs capitalize">{order.payment_method?.replace('_', ' ')}</span>
+                        {order.payment_status && order.payment_status !== 'paid' && (
+                          <span className={`inline-flex px-1.5 py-0.5 rounded-full text-[10px] font-medium ${
+                            order.payment_status === 'pending' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'
+                          }`}>
+                            {order.payment_status === 'pending' ? 'UNPAID' : order.payment_status.toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="px-4 py-3 text-xs">{formatDate(order.created_at)}</td>
                     <td className="px-4 py-3 text-center">
                       <div className="flex items-center justify-center gap-1">
@@ -142,6 +153,9 @@ export default function OrdersPage() {
                 <div><span className="text-gray-500">Type:</span> <span className="capitalize">{selectedOrder.order_type}</span></div>
                 <div><span className="text-gray-500">Status:</span> <span className={`font-medium ${selectedOrder.status === 'completed' ? 'text-green-600' : selectedOrder.status === 'cancelled' ? 'text-red-600' : 'text-yellow-600'}`}>{selectedOrder.status}</span></div>
                 <div><span className="text-gray-500">Payment:</span> <span className="capitalize">{selectedOrder.payment_method?.replace('_', ' ')}</span></div>
+                {selectedOrder.payment_status && selectedOrder.payment_status !== 'paid' && (
+                  <div><span className="text-gray-500">Payment Status:</span> <span className={`font-medium ${selectedOrder.payment_status === 'pending' ? 'text-red-600' : 'text-yellow-600'}`}>{selectedOrder.payment_status === 'pending' ? 'UNPAID' : selectedOrder.payment_status.toUpperCase()}</span></div>
+                )}
                 <div><span className="text-gray-500">Total:</span> <span className="font-bold">{formatCurrency(selectedOrder.total_amount)}</span></div>
                 <div><span className="text-gray-500">Date:</span> <span>{formatDate(selectedOrder.created_at)}</span></div>
               </div>

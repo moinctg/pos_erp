@@ -2,10 +2,10 @@
 
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { usersAPI, membersAPI } from '@/lib/api'
+import { usersAPI, membersAPI, customersAPI } from '@/lib/api'
 import { Card } from '@/components/ui/Card'
 import { toast } from 'sonner'
-import { Search, Plus, UserCheck, UserX, Shield, Edit3, Trash2, Users, ShoppingBag, Contact } from 'lucide-react'
+import { Search, Plus, UserCheck, UserX, Shield, Edit3, Trash2, Users, ShoppingBag, Contact, Store } from 'lucide-react'
 
 const ROLE_BADGES: Record<string, string> = {
   admin: 'bg-red-100 text-red-800',
@@ -27,7 +27,7 @@ const MEMBER_STATUS_BADGES: Record<string, string> = {
 
 const STAFF_ROLES = ['admin', 'manager', 'cashier', 'accountant', 'inventory', 'delivery']
 
-type Tab = 'staff' | 'customers' | 'members'
+type Tab = 'staff' | 'customers' | 'members' | 'pos_customers'
 
 const EMPTY_STAFF_FORM = { username: '', email: '', password: '', full_name: '', phone: '', role: 'cashier' }
 const EMPTY_CUSTOMER_FORM = { username: '', email: '', password: '', full_name: '', phone: '' }
@@ -60,6 +60,12 @@ export default function UsersPage() {
     enabled: tab === 'members',
   })
 
+  const posCustomersQuery = useQuery({
+    queryKey: ['pos-customers', page, search],
+    queryFn: () => customersAPI.list({ page, size: 20, search }).then((r) => r.data),
+    enabled: tab === 'pos_customers',
+  })
+
   const rolesQuery = useQuery({
     queryKey: ['roles'],
     queryFn: () => usersAPI.roles().then((r) => r.data.roles),
@@ -68,13 +74,15 @@ export default function UsersPage() {
   const suggestQuery = useQuery({
     queryKey: ['user-suggest', search],
     queryFn: async () => {
-      const [usersRes, membersRes] = await Promise.all([
+      const [usersRes, membersRes, customersRes] = await Promise.all([
         usersAPI.list({ page: 1, size: 8, search }),
         membersAPI.list({ page: 1, size: 8, search }),
+        customersAPI.list({ page: 1, size: 8, search }),
       ])
       return {
         users: usersRes.data.items || [],
         members: membersRes.data.items || [],
+        customers: customersRes.data.items || [],
       }
     },
     enabled: search.trim().length > 0 && !showForm,
@@ -227,10 +235,12 @@ export default function UsersPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-gray-900">User Management</h1>
-        <button onClick={openAddForm}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">
-          <Plus className="w-4 h-4" /> Add {tab === 'staff' ? 'User' : tab === 'customers' ? 'Customer' : 'Member'}
-        </button>
+        {tab !== 'pos_customers' && (
+          <button onClick={openAddForm}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm">
+            <Plus className="w-4 h-4" /> Add {tab === 'staff' ? 'User' : tab === 'customers' ? 'Customer' : 'Member'}
+          </button>
+        )}
       </div>
 
       <div className="flex gap-2 border-b">
@@ -241,6 +251,10 @@ export default function UsersPage() {
         <button onClick={() => switchTab('customers')}
           className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition ${tab === 'customers' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
           <ShoppingBag className="w-4 h-4" /> eCommerce Customers
+        </button>
+        <button onClick={() => switchTab('pos_customers')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition ${tab === 'pos_customers' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+          <Store className="w-4 h-4" /> POS Customers
         </button>
         <button onClick={() => switchTab('members')}
           className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition ${tab === 'members' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
@@ -283,7 +297,46 @@ export default function UsersPage() {
                 </div>
               </>
             )}
-            {tab === 'members' && (
+      {tab === 'pos_customers' && (
+        <Card>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-gray-50">
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Customer ID</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Name</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Phone</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Email</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-600">Address</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-600">Total Purchases</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-600">Orders</th>
+                </tr>
+              </thead>
+              <tbody>
+                {posCustomersQuery.isLoading ? (
+                  <tr><td colSpan={7} className="text-center py-8 text-gray-400">Loading...</td></tr>
+                ) : posCustomersQuery.data?.items?.length === 0 ? (
+                  <tr><td colSpan={7} className="text-center py-8 text-gray-400">No POS customers yet — they are saved automatically when a customer gives their info at checkout</td></tr>
+                ) : (
+                  posCustomersQuery.data?.items?.map((c: any) => (
+                    <tr key={c.id} className="border-b hover:bg-gray-50">
+                      <td className="px-4 py-3 font-mono text-xs">{c.customer_id}</td>
+                      <td className="px-4 py-3 font-medium">{c.name}</td>
+                      <td className="px-4 py-3">{c.phone || '-'}</td>
+                      <td className="px-4 py-3 text-gray-500">{c.email || '-'}</td>
+                      <td className="px-4 py-3 text-gray-500 max-w-[200px] truncate">{c.address || '-'}</td>
+                      <td className="px-4 py-3 text-right">৳{(c.total_purchases || 0).toFixed(2)}</td>
+                      <td className="px-4 py-3 text-center">{c.purchase_count || 0}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {tab === 'members' && (
               <>
                 {formField('Full Name', 'full_name', 'text', true)}
                 {formField('Phone', 'phone', 'text', true)}
@@ -322,7 +375,7 @@ export default function UsersPage() {
           <Card className="absolute z-20 mt-1 w-full max-w-md max-h-80 overflow-y-auto shadow-xl">
             {suggestQuery.isLoading ? (
               <div className="px-4 py-3 text-sm text-gray-400">Searching...</div>
-            ) : (suggestQuery.data?.users?.length === 0 && suggestQuery.data?.members?.length === 0) ? (
+            ) : (suggestQuery.data?.users?.length === 0 && suggestQuery.data?.members?.length === 0 && suggestQuery.data?.customers?.length === 0) ? (
               <div className="px-4 py-3 text-sm text-gray-400">No matches found</div>
             ) : (
               <>
@@ -335,6 +388,18 @@ export default function UsersPage() {
                     </div>
                     <span className={`inline-flex shrink-0 items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${ROLE_BADGES[u.role] || 'bg-gray-100 text-gray-800'}`}>
                       <Shield className="w-3 h-3" />{u.role}
+                    </span>
+                  </button>
+                ))}
+                {suggestQuery.data?.customers?.map((c: any) => (
+                  <button key={`c-${c.id}`} type="button" onClick={() => { setSearch(c.name || c.phone); setPage(1); }}
+                    className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-gray-50 border-b last:border-0">
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-gray-800 truncate">{c.name}</div>
+                      <div className="text-xs text-gray-400">{c.phone} · {c.customer_id}</div>
+                    </div>
+                    <span className={`inline-flex shrink-0 items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-teal-100 text-teal-800`}>
+                      <Store className="w-3 h-3" />POS Customer
                     </span>
                   </button>
                 ))}

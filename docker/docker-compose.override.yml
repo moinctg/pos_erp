@@ -8,3 +8,18 @@ services:
         condition: service_started
     environment:
       DATABASE_URL: postgresql+asyncpg://pos_erp_user:pos_erp_pass@postgres:5432/pos_erp
+  rabbitmq:
+    profiles: ["full"]
+    restart: "no"
+  minio:
+    profiles: ["full"]
+    restart: "no"
+  frontend-member:
+    profiles: ["full"]
+    restart: "no"
+  ai-service:
+    profiles: ["full"]
+    restart: "no"
+  nginx:
+    profiles: ["full"]
+    restart: "no"

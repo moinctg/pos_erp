@@ -8,6 +8,8 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:-pos_erp_pass}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    mem_limit: 1g
+    mem_reservation: 512m
     deploy:
       resources:
         limits:
@@ -23,6 +25,8 @@ services:
   redis:
     volumes:
       - redis_data:/data
+    mem_limit: 512m
+    mem_reservation: 256m
     deploy:
       resources:
         limits:
@@ -32,6 +36,8 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-pos_erp}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-pos_erp_pass}
+    mem_limit: 512m
+    mem_reservation: 256m
     deploy:
       resources:
         limits:
@@ -44,6 +50,8 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
     volumes:
       - minio_data:/data
+    mem_limit: 512m
+    mem_reservation: 256m
     deploy:
       resources:
         limits:
@@ -89,6 +97,8 @@ services:
       redis:
         condition: service_started
     restart: unless-stopped
+    mem_limit: 1g
+    mem_reservation: 512m
     deploy:
       resources:
         limits:
@@ -109,6 +119,8 @@ services:
     depends_on:
       - backend-api
     restart: unless-stopped
+    mem_limit: 512m
+    mem_reservation: 256m
     deploy:
       resources:
         limits:
@@ -129,6 +141,8 @@ services:
     depends_on:
       - backend-api
     restart: unless-stopped
+    mem_limit: 512m
+    mem_reservation: 256m
     deploy:
       resources:
         limits:
@@ -146,12 +160,14 @@ services:
     ports:
       - "127.0.0.1:8001:8001"
     restart: unless-stopped
+    mem_limit: 1g
+    mem_reservation: 512m
     deploy:
       resources:
         limits:
-          memory: 2G
-        reservations:
           memory: 1G
+        reservations:
+          memory: 512M
 
   nginx:
     image: nginx:alpine
@@ -167,6 +183,8 @@ services:
       - backend-api
       - frontend-admin
     restart: unless-stopped
+    mem_limit: 256m
+    mem_reservation: 128m
     deploy:
       resources:
         limits:

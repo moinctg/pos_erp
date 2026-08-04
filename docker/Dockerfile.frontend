@@ -1,13 +1,20 @@
+# Production image for the admin dashboard (frontend-admin).
+# Builds the app once and serves the optimized production server.
 FROM node:20-alpine
 
 RUN corepack enable && corepack prepare pnpm@9.15.4 --activate
 
 WORKDIR /app
 
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_IGNORE_TS=1
+
 COPY pnpm-lock.yaml package.json ./
 RUN pnpm install
 
 COPY . .
 
+RUN pnpm build
+
 EXPOSE 3000
-CMD ["pnpm", "dev"]
+CMD ["pnpm", "start"]

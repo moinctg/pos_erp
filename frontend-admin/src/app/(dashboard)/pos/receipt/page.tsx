@@ -134,6 +134,12 @@ function ReceiptContent() {
               <span className="text-gray-600">Payment:</span>
               <span className="font-semibold uppercase">{data.payment_method}</span>
             </div>
+            {data.payment_status && data.payment_status !== 'paid' && (
+              <div className="flex justify-between">
+                <span className="text-gray-600">Payment Status:</span>
+                <span className="font-semibold uppercase text-red-600">{data.payment_status === 'pending' ? 'UNPAID' : data.payment_status}</span>
+              </div>
+            )}
           </div>
 
           {/* Items Table */}
@@ -188,10 +194,17 @@ function ReceiptContent() {
               <span>TOTAL</span>
               <span>{formatCurrency(data.total_amount)}</span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-gray-600">Paid</span>
-              <span className="font-semibold">{formatCurrency(data.paid_amount)}</span>
-            </div>
+            {data.payment_status && data.payment_status !== 'paid' ? (
+              <div className="flex justify-between text-red-600 font-semibold">
+                <span>UNPAID Amount</span>
+                <span>{formatCurrency(data.total_amount - (data.paid_amount || 0))}</span>
+              </div>
+            ) : (
+              <div className="flex justify-between">
+                <span className="text-gray-600">Paid</span>
+                <span className="font-semibold">{formatCurrency(data.paid_amount)}</span>
+              </div>
+            )}
             {data.change_amount > 0 && (
               <div className="flex justify-between text-green-600 font-semibold">
                 <span>Change</span>

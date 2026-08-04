@@ -27,7 +27,7 @@ export default function PromotionsPage() {
 
   const { data: promotions } = useQuery({
     queryKey: ['promotions', search],
-    queryFn: () => promotionsAPI.list({ search: search || undefined }).then(r => r.data),
+    queryFn: () => promotionsAPI.list({ search: search || undefined }).then(r => r.data.items),
   })
 
   const { data: tieredPricing } = useQuery({

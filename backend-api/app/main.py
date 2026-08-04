@@ -19,7 +19,7 @@ from app.core.exceptions import (
     unhandled_exception_handler,
 )
 from app.core.middleware import SecurityHeadersMiddleware, RequestLoggingMiddleware
-from app.api.endpoints import auth, members, products, pos, vendors, dashboard, accounting, inventory, purchases, delivery, crm, orders, subscriptions, tracking, companies, budgets, insights, marketing, sso, currency, edi, soc2, monthly_obligation, ecommerce, coupons, payments, users, reports, addresses, settings as settings_ep, ws, permissions, hr, promotions, backups
+from app.api.endpoints import auth, members, products, pos, vendors, dashboard, accounting, inventory, purchases, delivery, crm, orders, subscriptions, tracking, companies, budgets, insights, marketing, sso, currency, edi, soc2, monthly_obligation, ecommerce, coupons, payments, users, reports, addresses, settings as settings_ep, ws, permissions, hr, promotions, backups, customers
 from app.services import backup_service
 
 
@@ -117,6 +117,7 @@ app.include_router(permissions.router, prefix=settings.API_V1_STR)
 app.include_router(hr.router, prefix=settings.API_V1_STR)
 app.include_router(promotions.router, prefix=settings.API_V1_STR)
 app.include_router(backups.router, prefix=settings.API_V1_STR)
+app.include_router(customers.router, prefix=settings.API_V1_STR)
 app.include_router(ws.router)
 
 

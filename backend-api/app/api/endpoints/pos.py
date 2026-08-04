@@ -12,7 +12,8 @@ from app.models.pos import POSSession, SessionStatus
 from app.models.order import Order, OrderItem, OrderStatus, OrderType, PaymentMethod, PaymentStatus
 from app.models.product import Product
 from app.models.inventory import Inventory, StockMovement, MovementType
-from app.models.member import Member
+from app.models.member import Member, MembershipStatus
+from app.models.customer import Customer
 from app.models.user import User
 from app.models.company import Company
 from app.models.accounting import JournalEntry, JournalLine, Account, AccountType
@@ -21,6 +22,7 @@ from app.schemas.pos import POSSessionCreate, POSSessionResponse, POSSessionClos
 from app.services.stock_service import deduct_order_stock
 from app.models.coupon import Coupon
 from app.api.endpoints.promotions import validate_coupon_code
+from app.api.endpoints.customers import generate_customer_id
 
 router = APIRouter(prefix="/pos", tags=["POS"])
 
@@ -51,11 +53,20 @@ async def post_sales_voucher(db: AsyncSession, order: Order, user_id) -> None:
 
     cash = (await db.execute(select(Account).where(Account.code == "1000"))).scalar_one_or_none()
     bank = (await db.execute(select(Account).where(Account.code == "1100"))).scalar_one_or_none()
+    ar = (await db.execute(select(Account).where(Account.code == "1200"))).scalar_one_or_none()
     sales = (await db.execute(select(Account).where(Account.code == "4000"))).scalar_one_or_none()
-    if not cash or not sales:
+    if not sales:
         return
 
-    debit_account = cash if order.payment_method in (PaymentMethod.CASH, None) else (bank or cash)
+    is_credit = order.payment_method == PaymentMethod.MEMBER_CREDIT
+    if is_credit:
+        if not ar:
+            return
+        debit_account = ar
+    else:
+        if not cash:
+            return
+        debit_account = cash if order.payment_method in (PaymentMethod.CASH, None) else (bank or cash)
 
     entry = JournalEntry(
         entry_number=generate_order_number().replace("ORD", "JE"),
@@ -70,7 +81,7 @@ async def post_sales_voucher(db: AsyncSession, order: Order, user_id) -> None:
     await db.flush()
 
     lines = [
-        JournalLine(entry_id=entry.id, account_id=debit_account.id, debit=order.total_amount, description="Cash/Bank received"),
+        JournalLine(entry_id=entry.id, account_id=debit_account.id, debit=order.total_amount, description="Cash/Bank/Receivable received"),
         JournalLine(entry_id=entry.id, account_id=sales.id, credit=order.total_amount, description="Sales revenue"),
     ]
     for line in lines:
@@ -146,6 +157,52 @@ async def create_order(
         if not member:
             raise HTTPException(status_code=404, detail="Member not found")
 
+    is_credit = data.payment_method == PaymentMethod.MEMBER_CREDIT
+
+    # Credit orders require a verified (active) member
+    if is_credit:
+        if not member:
+            raise HTTPException(
+                status_code=400,
+                detail="Credit order requires a member. Select a verified member first.",
+            )
+        if member.status != MembershipStatus.ACTIVE:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Member '{member.full_name}' is not verified (status: {member.status.value}). Credit order cannot be confirmed.",
+            )
+
+    # Walk-in POS buyers are saved as Customers (deduplicated by unique phone),
+    # NOT auto-created as Members. Membership facilities (member price, points,
+    # credit, purchase history) are only granted to verified/active members.
+    customer = None
+    if not member and data.customer_phone:
+        existing_customer = (
+            await db.execute(select(Customer).where(Customer.phone == data.customer_phone))
+        ).scalar_one_or_none()
+        if existing_customer:
+            customer = existing_customer
+            if data.customer_name:
+                customer.name = data.customer_name
+            if data.customer_email:
+                customer.email = data.customer_email
+            if data.customer_address:
+                customer.address = data.customer_address
+            if data.customer_gender:
+                customer.gender = data.customer_gender
+        else:
+            customer = Customer(
+                customer_id=generate_customer_id(),
+                name=data.customer_name or "Walk-in Customer",
+                phone=data.customer_phone,
+                email=data.customer_email,
+                address=data.customer_address,
+                birthday=data.customer_birthday,
+                gender=data.customer_gender,
+                notes=data.customer_notes,
+            )
+            db.add(customer)
+
     order = Order(
         order_number=generate_order_number(),
         order_type=data.order_type,
@@ -157,7 +214,8 @@ async def create_order(
         customer_birthday=data.customer_birthday,
         customer_gender=data.customer_gender,
         customer_notes=data.customer_notes,
-        member_id=data.member_id,
+        member_id=member.id if member else data.member_id,
+        customer_id=customer.id if customer else None,
         notes=data.notes,
     )
 
@@ -172,7 +230,7 @@ async def create_order(
             raise HTTPException(status_code=404, detail=f"Product {item_data.product_id} not found")
 
         unit_price = item_data.unit_price
-        if item_data.is_member_price and member:
+        if item_data.is_member_price and member and member.status == MembershipStatus.ACTIVE:
             unit_price = product.member_price or product.selling_price
 
         discount_amt = unit_price * item_data.quantity * (item_data.discount_percent / 100)
@@ -215,18 +273,30 @@ async def create_order(
                 coup.used_count += 1
 
     order.payment_method = data.payment_method
-    order.payment_status = PaymentStatus.PAID
-    order.paid_amount = order.total_amount
-    order.change_amount = data.cash_received - order.total_amount if data.cash_received is not None and data.payment_method == "cash" else 0.0
+    if is_credit:
+        order.payment_status = PaymentStatus.PENDING
+        order.paid_amount = 0.0
+        order.change_amount = 0.0
+    else:
+        order.payment_status = PaymentStatus.PAID
+        order.paid_amount = order.total_amount
+        order.change_amount = data.cash_received - order.total_amount if data.cash_received is not None and data.payment_method == "cash" else 0.0
     order.status = OrderStatus.COMPLETED
     order.completed_at = datetime.now(timezone.utc)
 
-    if member:
+    if member and member.status == MembershipStatus.ACTIVE:
         member.total_purchases += order.total_amount
         member.purchase_count += 1
-        points = int(order.total_amount / 10)
-        member.loyalty_points += points
-        order.loyalty_points_earned = points
+        if is_credit:
+            member.credit_balance += order.total_amount
+        else:
+            points = int(order.total_amount / 10)
+            member.loyalty_points += points
+            order.loyalty_points_earned = points
+
+    if customer:
+        customer.total_purchases += order.total_amount
+        customer.purchase_count += 1
 
     db.add(order)
     await db.flush()
@@ -390,6 +460,7 @@ async def order_boucher(
         "customer_phone": order.customer_phone,
         "member": member_ref,
         "payment_method": order.payment_method,
+        "payment_status": order.payment_status,
         "subtotal": float(order.subtotal),
         "discount_amount": float(order.discount_amount),
         "total_amount": float(order.total_amount),

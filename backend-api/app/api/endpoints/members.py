@@ -24,7 +24,7 @@ from app.schemas.member import (
     MemberCardData, CardOrderSummary, PurchasePeriodStats,
     MemberDashboardResponse, ReferredMemberResponse, AutoRenewalToggle,
 )
-from app.models.order import Order
+from app.models.order import Order, PaymentStatus, PaymentMethod
 from app.schemas.document import DocumentResponse, KYCVerificationRequest
 
 router = APIRouter(prefix="/members", tags=["Members"])
@@ -76,6 +76,74 @@ async def list_members(
     members = result.scalars().all()
 
     return MemberListResponse(items=members, total=total or 0, page=page, size=size)
+
+
+@router.get("/dues")
+async def list_member_dues(
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    search: str = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("member:read")),
+):
+    """List all members with outstanding credit dues, including unpaid orders."""
+    query = select(Member).where(Member.credit_balance > 0)
+    if search:
+        query = query.where(
+            or_(
+                Member.full_name.ilike(f"%{search}%"),
+                Member.phone.ilike(f"%{search}%"),
+                Member.member_id.ilike(f"%{search}%"),
+            )
+        )
+
+    total_q = select(func.count(Member.id)).where(Member.credit_balance > 0)
+    if search:
+        total_q = total_q.where(query.whereclause)
+    total = (await db.execute(total_q)).scalar() or 0
+
+    query = query.order_by(Member.credit_balance.desc()).offset((page - 1) * size).limit(size)
+    result = await db.execute(query)
+    members = result.scalars().all()
+
+    items = []
+    for m in members:
+        orders_result = await db.execute(
+            select(Order).where(
+                Order.member_id == m.id,
+                Order.payment_status != PaymentStatus.PAID,
+                Order.status != "cancelled",
+            ).order_by(Order.created_at.asc())
+        )
+        orders = orders_result.scalars().all()
+        unpaid_orders = []
+        total_due = 0.0
+        for o in orders:
+            due = o.total_amount - (o.paid_amount or 0)
+            if due > 0.01:
+                total_due += due
+                unpaid_orders.append({
+                    "id": str(o.id),
+                    "order_number": o.order_number,
+                    "total_amount": float(o.total_amount),
+                    "paid_amount": float(o.paid_amount or 0),
+                    "due_amount": float(due),
+                    "created_at": str(o.created_at),
+                    "payment_status": o.payment_status.value,
+                })
+        items.append({
+            "id": str(m.id),
+            "member_id": m.member_id,
+            "full_name": m.full_name,
+            "phone": m.phone,
+            "email": m.email,
+            "credit_limit": float(m.credit_limit or 0),
+            "credit_balance": float(m.credit_balance or 0),
+            "total_due": round(total_due, 2),
+            "orders": unpaid_orders,
+        })
+
+    return {"items": items, "total": total, "page": page, "size": size}
 
 
 @router.get("/{member_id}", response_model=MemberResponse)
@@ -874,8 +942,142 @@ async def get_member_points_logs(
     total = (await db.execute(total_q)).scalar() or 0
     items = (await db.execute(query.offset((page - 1) * size).limit(size))).scalars().all()
     return {
-        "items": [{"id": str(l.id), "points": l.points, "type": l.type, "reason": l.reason, "created_by": str(l.created_by) if l.created_by else None, "created_at": str(l.created_at)} for l in items],
+        "items": [{"id": str(l.id), "previous_limit": l.previous_limit, "new_limit": l.new_limit, "reason": l.reason, "created_at": str(l.created_at)} for l in items],
         "total": total, "page": page, "size": size,
+    }
+
+
+@router.get("/{member_id}/dues")
+async def get_member_dues(
+    member_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("member:read")),
+):
+    """List a single member's unpaid credit orders and total due."""
+    result = await db.execute(select(Member).where(Member.id == member_id))
+    member = result.scalar_one_or_none()
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    orders_result = await db.execute(
+        select(Order).where(
+            Order.member_id == member.id,
+            Order.payment_status != PaymentStatus.PAID,
+            Order.status != "cancelled",
+        ).order_by(Order.created_at.asc())
+    )
+    orders = orders_result.scalars().all()
+    unpaid_orders = []
+    total_due = 0.0
+    for o in orders:
+        due = o.total_amount - (o.paid_amount or 0)
+        if due > 0.01:
+            total_due += due
+            unpaid_orders.append({
+                "id": str(o.id),
+                "order_number": o.order_number,
+                "total_amount": float(o.total_amount),
+                "paid_amount": float(o.paid_amount or 0),
+                "due_amount": float(due),
+                "created_at": str(o.created_at),
+                "payment_status": o.payment_status.value,
+            })
+
+    return {
+        "id": str(member.id),
+        "member_id": member.member_id,
+        "full_name": member.full_name,
+        "phone": member.phone,
+        "credit_limit": float(member.credit_limit or 0),
+        "credit_balance": float(member.credit_balance or 0),
+        "total_due": round(total_due, 2),
+        "orders": unpaid_orders,
+    }
+
+
+@router.post("/{member_id}/dues/pay")
+async def pay_member_due(
+    member_id: str,
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("member:write")),
+):
+    """Record a payment against a member's unpaid credit orders.
+
+    Body: { amount: float, payment_method: str, notes: str }
+    Applies the payment to the oldest unpaid order(s) first, updates each
+    order's paid_amount/payment_status, and reduces the member's credit_balance.
+    """
+    amount = float(body.get("amount") or 0)
+    payment_method = body.get("payment_method") or "cash"
+    notes = body.get("notes") or ""
+
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="Payment amount must be greater than zero")
+
+    result = await db.execute(select(Member).where(Member.id == member_id))
+    member = result.scalar_one_or_none()
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    orders_result = await db.execute(
+        select(Order).where(
+            Order.member_id == member.id,
+            Order.payment_status != PaymentStatus.PAID,
+            Order.status != "cancelled",
+        ).order_by(Order.created_at.asc())
+    )
+    orders = orders_result.scalars().all()
+
+    remaining = amount
+    applied = []
+    for o in orders:
+        if remaining <= 0.01:
+            break
+        due = o.total_amount - (o.paid_amount or 0)
+        if due <= 0.01:
+            continue
+        pay = min(due, remaining)
+        o.paid_amount = (o.paid_amount or 0) + pay
+        if o.total_amount - o.paid_amount <= 0.01:
+            o.payment_status = PaymentStatus.PAID
+        else:
+            o.payment_status = PaymentStatus.PARTIALLY_PAID
+        remaining = round(remaining - pay, 2)
+        applied.append({
+            "id": str(o.id),
+            "order_number": o.order_number,
+            "paid": round(pay, 2),
+            "due_after": round(o.total_amount - o.paid_amount, 2),
+        })
+
+    if not applied:
+        raise HTTPException(status_code=400, detail="Member has no unpaid dues")
+
+    paid_total = amount - remaining
+    member.credit_balance = max(0.0, (member.credit_balance or 0) - paid_total)
+
+    log = MemberCreditLog(
+        member_id=member.id,
+        previous_limit=member.credit_limit,
+        new_limit=member.credit_limit,
+        previous_balance=(member.credit_balance or 0) + paid_total,
+        new_balance=member.credit_balance or 0,
+        reason=f"Due payment received via {payment_method}: {paid_total} BDT. {notes}".strip(),
+        created_by=current_user.id,
+    )
+    db.add(log)
+    await db.flush()
+
+    await log_audit(db, AuditAction.UPDATE, "member_dues", resource_id=member_id,
+                    details={"amount": paid_total, "method": payment_method, "orders": applied, "notes": notes},
+                    user_id=str(current_user.id), username=current_user.username)
+
+    return {
+        "message": "Due payment recorded",
+        "amount_received": paid_total,
+        "member_credit_balance": member.credit_balance,
+        "orders": applied,
     }
 
 

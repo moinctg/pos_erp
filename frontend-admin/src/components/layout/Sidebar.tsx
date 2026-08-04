@@ -32,6 +32,7 @@ const allMenuItems: MenuItem[] = [
   { href: '/orders', label: 'Orders', icon: ClipboardList, roles: ['admin', 'manager', 'cashier', 'delivery'] },
   { href: '/delivery', label: 'Delivery', icon: Navigation, roles: ['admin', 'manager', 'delivery'] },
   { href: '/members', label: 'Members', icon: Users, roles: ['admin', 'manager'] },
+  { href: '/members/dues', label: 'Member Dues', icon: Wallet, roles: ['admin', 'manager'] },
   { href: '/members/apply', label: 'New Application', icon: FileText, roles: ['admin', 'manager'] },
   { href: '/hr', label: 'HR', icon: Briefcase, roles: ['admin', 'manager'] },
   { href: '/accounting', label: 'Accounting', icon: BarChart3, roles: ['admin', 'manager', 'accountant'] },

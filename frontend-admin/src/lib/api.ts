@@ -92,6 +92,15 @@ export const membersAPI = {
   getPointsLogs: (id: string, params?: any) => api.get(`/members/${id}/points/logs`, { params }),
   updateCredit: (id: string, params: any) => api.put(`/members/${id}/credit`, null, { params }),
   getCreditLogs: (id: string, params?: any) => api.get(`/members/${id}/credit/logs`, { params }),
+  listDues: (params?: any) => api.get('/members/dues', { params }),
+  getDues: (id: string) => api.get(`/members/${id}/dues`),
+  payDue: (id: string, data: any) => api.post(`/members/${id}/dues/pay`, data),
+}
+
+export const customersAPI = {
+  list: (params?: any) => api.get('/customers/', { params }),
+  get: (id: string) => api.get(`/customers/${id}`),
+  create: (data: any) => api.post('/customers/', data),
 }
 
 export const permissionsAPI = {

@@ -7,6 +7,7 @@ from sqlalchemy import ForeignKey
 import enum
 
 from app.core.database import Base
+from app.models.customer import Customer
 
 
 class OrderType(str, enum.Enum):
@@ -50,6 +51,7 @@ class Order(Base):
 
     company_id = Column(UUID(as_uuid=True), ForeignKey("companies.id"), nullable=True)
     member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=True)
+    customer_id = Column(UUID(as_uuid=True), ForeignKey("customers.id"), nullable=True)
     customer_name = Column(String(255), nullable=True)
     customer_phone = Column(String(20), nullable=True)
     customer_email = Column(String(255), nullable=True)
@@ -92,6 +94,7 @@ class Order(Base):
     completed_at = Column(DateTime(timezone=True), nullable=True)
 
     member = relationship("Member", back_populates="orders")
+    customer = relationship("Customer", back_populates="orders")
     items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
     pos_session = relationship("POSSession", back_populates="orders")
     created_by_user = relationship("User", back_populates="orders", foreign_keys=[created_by])
