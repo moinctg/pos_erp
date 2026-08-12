@@ -159,6 +159,15 @@ async def create_order(
 
     is_credit = data.payment_method == PaymentMethod.MEMBER_CREDIT
 
+    # Every POS order must carry customer user info (verified member OR name+phone)
+    has_member = member is not None and member.status == MembershipStatus.ACTIVE
+    has_customer_info = bool((data.customer_name or "").strip()) and bool((data.customer_phone or "").strip())
+    if not has_member and not has_customer_info:
+        raise HTTPException(
+            status_code=400,
+            detail="Customer information is required for this order. Provide a customer name and phone (or select a verified member) before checkout.",
+        )
+
     # Credit orders require a verified (active) member
     if is_credit:
         if not member:

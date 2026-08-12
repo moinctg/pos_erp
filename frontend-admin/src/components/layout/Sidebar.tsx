@@ -43,6 +43,7 @@ const allMenuItems: MenuItem[] = [
   { href: '/marketing', label: 'Marketing', icon: Megaphone, roles: ['admin', 'manager'] },
   { href: '/coupons', label: 'Coupons', icon: Percent, roles: ['admin', 'manager'] },
   { href: '/promotions', label: 'Promotions', icon: Sparkles, roles: ['admin', 'manager'] },
+  { href: '/storefront', label: 'Storefront', icon: ShoppingBag, roles: ['admin', 'manager'] },
   { href: '/subscriptions', label: 'Subscriptions', icon: Repeat, roles: ['admin', 'manager'] },
   { href: '/budgets', label: 'Budgets', icon: Wallet, roles: ['admin', 'manager', 'accountant'] },
   { href: '/currency', label: 'Currency', icon: DollarSign, roles: ['admin', 'manager', 'accountant'] },

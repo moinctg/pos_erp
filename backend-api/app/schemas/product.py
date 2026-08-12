@@ -15,6 +15,13 @@ class CategoryCreate(BaseModel):
     meta_title: Optional[str] = Field(default=None, max_length=200)
     meta_description: Optional[str] = Field(default=None, max_length=500)
 
+    @field_validator("parent_id")
+    @classmethod
+    def empty_parent_to_none(cls, v):
+        if v == "":
+            return None
+        return v
+
 
 class CategoryUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=200)
@@ -27,6 +34,13 @@ class CategoryUpdate(BaseModel):
     sort_order: Optional[int] = Field(default=None, ge=0)
     meta_title: Optional[str] = Field(default=None, max_length=200)
     meta_description: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("parent_id")
+    @classmethod
+    def empty_parent_to_none(cls, v):
+        if v == "":
+            return None
+        return v
 
 
 class CategoryResponse(BaseModel):

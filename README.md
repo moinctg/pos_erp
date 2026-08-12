@@ -60,6 +60,51 @@ docker exec pos_erp_api python scripts/init_and_seed.py
 
 ---
 
+## Recent Changes
+
+### 1. Mandatory-field markers (`***`) & relaxed validation in admin forms
+
+All admin module forms now follow a single convention:
+
+- **Truly mandatory fields** are marked with `***` next to the label *and* keep the HTML `required` attribute (products name/category/price, categories name, vendors company/phone, members full name/phone, inventory product/warehouse/quantity, budgets account/amount, users credentials, etc.).
+- **Optional fields** no longer carry the `required` attribute — they may be left blank (coupons min-purchase/max-discount, delivery notes, product SKU, brand/unit details, addresses, etc.).
+
+Applied fix: product **SKU** label no longer shows `*` (it is optional and auto-generated as `SKU-<timestamp>` when left empty). See `frontend-admin/src/app/(dashboard)/products/page.tsx`.
+
+### 2. Products & categories CRUD + image upload verified
+
+Verified end-to-end wiring (frontend ↔ backend):
+
+- **Products**: create / edit / delete / toggle-active, plus per-product image upload (`POST /products/{id}/image`) and gallery management. Backend routes in `backend-api/app/api/endpoints/products.py`.
+- **Categories**: create / edit / delete, plus image upload (`POST /categories/{id}/image`). Category CRUD lives under the `/products/categories/...` routes; frontend in `frontend-admin/src/app/(dashboard)/categories/page.tsx`.
+- **Image upload** uses multipart `file` with `Authorization: Bearer <token>`; deletes replace/remove the stored object. Entry point `validate_image` / `upload_image` / `delete_file` in `backend-api/app/services/storage.py`.
+
+### 3. POS now requires customer user info on every order
+
+- **Frontend** (`frontend-admin/src/app/(dashboard)/pos/page.tsx`): checkout is blocked unless a verified member is selected **or** customer Name + Phone are filled (`Customer Info` section now labels `Name *` / `Phone *`).
+- **Backend** (`backend-api/app/api/endpoints/pos.py`, `create_order`): returns `400 Customer information is required...` unless `customer_name` and `customer_phone` are present OR a verified active member is attached. Previously only credit orders required a member.
+
+### 4. Admin-managed flash sale / hot sale / dynamic storefront banners
+
+New **Storefront Management** admin page (`/storefront`, roles admin/manager) that controls everything shown on the member storefront homepage:
+
+- **Hero / Hot Sale / Dynamic Info banners** — create, edit, delete, toggle, reorder via section (`hero` / `hot_sale` / `info`), title, subtitle, CTA, link, gradient, emoji.
+- **Flash sale** — set the countdown end time and add discounted products (flash price, stock left / total).
+
+New backend modules:
+
+- `backend-api/app/models/storefront.py` — `StoreBanner`, `FlashSaleConfig`, `FlashSaleItem` (created automatically via `init_db`).
+- `backend-api/app/api/endpoints/storefront.py` — admin CRUD router `/api/v1/storefront/**` (gated by `promotion:*` — already granted to admin & manager).
+- Public read endpoints for the storefront (no auth):
+  - `GET /api/v1/ecommerce/banners` — active banner slides.
+  - `GET /api/v1/ecommerce/flash-sale` — active flash sale with discounted products.
+
+Member storefront (`frontend-member`):
+
+- `HeroBanner.tsx`, `FlashSale.tsx`, and the new `PromoStrip.tsx` fetch live data and **fall back to the previous hard-coded content** when no admin content exists (or on API failure), so the homepage never renders empty.
+
+---
+
 ## Features
 
 ### Core Platform

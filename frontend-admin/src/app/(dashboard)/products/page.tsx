@@ -302,7 +302,7 @@ export default function ProductsPage() {
               <input type="text" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} className="input-field" required />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">SKU *</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">SKU</label>
               <input type="text" value={formData.sku} onChange={(e) => setFormData({ ...formData, sku: e.target.value })} className="input-field" placeholder="Auto-generated if empty" />
             </div>
             <div>

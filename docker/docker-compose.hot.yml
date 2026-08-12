@@ -1,0 +1,8 @@
+# HOT-RELOAD mode: overrides the admin frontend to run the dev server (next dev).
+# NOT the default — use only on machines with spare CPU/RAM.
+#
+# Usage: docker compose -f docker/docker-compose.yml -f docker/docker-compose.override.yml -f docker/docker-compose.hot.yml up -d
+#        make dev-hot
+services:
+  frontend-admin:
+    command: ["pnpm", "dev"]

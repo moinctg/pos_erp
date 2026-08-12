@@ -47,8 +47,35 @@ const FLASH_ITEMS = [
 ]
 
 export default function FlashSale() {
-  const targetTime = Date.now() + 8 * 3600000
   const [addedIds, setAddedIds] = useState<Set<string>>(new Set())
+  const [items, setItems] = useState<any[]>(FLASH_ITEMS)
+  const [endsAt, setEndsAt] = useState<number>(Date.now() + 8 * 3600000)
+  const [loaded, setLoaded] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const { storeAPI } = await import('@/lib/api')
+        const res = await storeAPI.storefront.flashSale()
+        const data = res.data
+        if (!cancelled && data && data.is_active && Array.isArray(data.items) && data.items.length > 0) {
+          setItems(data.items.map((it: any) => ({
+            id: it.product_id,
+            name: it.name,
+            price: it.price,
+            member_price: it.member_price,
+            stock: it.stock,
+            total: it.total || it.stock,
+            image: it.image || '🛒',
+          })))
+          if (data.ends_at) setEndsAt(new Date(data.ends_at).getTime())
+        }
+      } catch { /* fall back to defaults */ }
+      finally { if (!cancelled) setLoaded(true) }
+    })()
+    return () => { cancelled = true }
+  }, [])
 
   const addToCart = (item: any) => {
     const cart = JSON.parse(localStorage.getItem('member_cart') || '[]')
@@ -60,6 +87,28 @@ export default function FlashSale() {
     setAddedIds(prev => new Set(prev).add(item.id))
     toast.success(`${item.name} কার্টে যোগ হয়েছে!`)
     setTimeout(() => setAddedIds(prev => { const next = new Set(prev); next.delete(item.id); return next }), 2000)
+  }
+
+  if (!loaded) {
+    return (
+      <div className="bg-gradient-to-r from-red-50 via-orange-50 to-red-50 rounded-2xl border border-red-100 p-4 md:p-6">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="flex items-center gap-1.5 bg-gradient-to-r from-red-600 to-red-500 text-white px-4 py-2 rounded-xl">
+            <Zap className="w-4 h-4 animate-pulse" />
+            <span className="font-bold text-sm">ফ্ল্যাশ সেল</span>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="bg-white rounded-xl border p-3 animate-pulse">
+              <div className="w-10 h-10 bg-gray-200 rounded-lg mx-auto mb-2" />
+              <div className="h-3 bg-gray-200 rounded mb-2" />
+              <div className="h-3 bg-gray-200 rounded w-2/3" />
+            </div>
+          ))}
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -74,7 +123,7 @@ export default function FlashSale() {
             <Zap className="w-4 h-4 animate-pulse" />
             <span className="font-bold text-sm">ফ্ল্যাশ সেল</span>
           </div>
-          <Countdown target={targetTime} />
+          <Countdown target={endsAt} />
         </div>
         <Link href="/?cat=member-offers" className="text-sm text-primary-600 hover:underline font-medium animated-underline">
           সব দেখুন →
@@ -82,7 +131,7 @@ export default function FlashSale() {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        {FLASH_ITEMS.map((item, index) => {
+        {items.map((item, index) => {
           const pct = Math.round((item.stock / item.total) * 100)
           const isLowStock = pct < 40
           const isAdded = addedIds.has(item.id)
@@ -101,9 +150,20 @@ export default function FlashSale() {
               )}
 
               {/* Image */}
-              <div className="text-3xl text-center mb-2 group-hover:scale-110 transition-transform duration-300">
-                {item.image}
-              </div>
+              {item.image && !item.image.startsWith('http') ? (
+                <div className="text-3xl text-center mb-2 group-hover:scale-110 transition-transform duration-300">
+                  {item.image}
+                </div>
+              ) : (
+                <div className="h-16 mb-2 flex items-center justify-center group-hover:scale-110 transition-transform duration-300">
+                  {item.image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={item.image} alt={item.name} className="h-full w-full object-cover rounded-lg" />
+                  ) : (
+                    <span className="text-3xl">🛒</span>
+                  )}
+                </div>
+              )}
 
               {/* Name */}
               <p className="text-xs font-medium text-gray-900 line-clamp-2 min-h-[2rem]">{item.name}</p>

@@ -53,9 +53,34 @@ export default function HeroBanner() {
   const [progress, setProgress] = useState(0)
   const containerRef = useRef<HTMLDivElement>(null)
   const progressRef = useRef<NodeJS.Timeout | null>(null)
+  const [slides, setSlides] = useState<any[]>(SLIDES)
 
-  const next = useCallback(() => setCurrent(c => (c + 1) % SLIDES.length), [])
-  const prev = useCallback(() => setCurrent(c => (c - 1 + SLIDES.length) % SLIDES.length), [])
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const { storeAPI } = await import('@/lib/api')
+        const res = await storeAPI.storefront.banners()
+        const data = Array.isArray(res.data) ? res.data.filter((b: any) => b.section === 'hero') : []
+        if (!cancelled && data.length > 0) {
+          setSlides(data.map((b: any) => ({
+            title: b.title,
+            subtitle: b.subtitle || '',
+            cta: b.cta_text || 'Shop Now',
+            link: b.link || '/',
+            bg: b.bg || 'from-primary-600 to-primary-800',
+            accent: b.accent || 'from-secondary-400 to-secondary-600',
+            emoji: b.emoji || '🛍️',
+            decorEmoji: Array.isArray(b.decor_emojis) && b.decor_emojis.length ? b.decor_emojis : ['🎯', '💎', '✨'],
+          })))
+        }
+      } catch { /* fall back to defaults */ }
+    })()
+    return () => { cancelled = true }
+  }, [])
+
+  const next = useCallback(() => setCurrent(c => (c + 1) % slides.length), [slides.length])
+  const prev = useCallback(() => setCurrent(c => (c - 1 + slides.length) % slides.length), [slides.length])
 
   // Auto rotate
   useEffect(() => {
@@ -94,13 +119,13 @@ export default function HeroBanner() {
       className="relative overflow-hidden rounded-2xl mx-auto max-w-7xl mt-4 group"
     >
       <div className="relative h-52 md:h-80 lg:h-96">
-        {SLIDES.map((slide, i) => (
+        {slides.map((slide, i) => (
           <div
             key={i}
             className={`absolute inset-0 transition-all duration-700 ease-out ${
               i === current
                 ? 'opacity-100 scale-100 z-10'
-                : i < current || (i === SLIDES.length - 1 && current === 0)
+                : i < current || (i === slides.length - 1 && current === 0)
                   ? 'opacity-0 scale-95 -z-10'
                   : 'opacity-0 scale-95 -z-10'
             }`}
@@ -118,7 +143,7 @@ export default function HeroBanner() {
                 </div>
 
                 {/* Floating Decorative Elements */}
-                {slide.decorEmoji.map((emoji, j) => (
+                {slide.decorEmoji.map((emoji: string, j: number) => (
                   <div
                     key={j}
                     className={`absolute text-2xl md:text-4xl opacity-20 floating floating-delay-${j + 1}`}
@@ -173,7 +198,7 @@ export default function HeroBanner() {
 
       {/* Dots + Progress */}
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 z-20">
-        {SLIDES.map((_, i) => (
+        {slides.map((_, i) => (
           <button
             key={i}
             onClick={(e) => { e.preventDefault(); setCurrent(i) }}

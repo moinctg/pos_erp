@@ -108,6 +108,10 @@ export const storeAPI = {
   categories: {
     list: (params?: any) => api.get('/products/categories', { params }),
   },
+  storefront: {
+    banners: () => api.get('/ecommerce/banners'),
+    flashSale: () => api.get('/ecommerce/flash-sale'),
+  },
   coupons: {
     list: () => api.get('/coupons/', { params: { is_active: true } }),
     validate: (code: string, cartTotal?: number) =>

@@ -242,6 +242,11 @@ export default function POSPage() {
       if (memberInfo.status !== 'active') { toast.error(`Member "${memberInfo.full_name}" is not verified (status: ${memberInfo.status}). Approve the member first.`); return }
     }
 
+    if (!memberInfo || memberInfo.status !== 'active') {
+      if (!customerInfo.name?.trim()) { toast.error('Customer name is required — fill Customer Info (or select a verified member) first'); return }
+      if (!customerInfo.phone?.trim()) { toast.error('Customer phone is required — fill Customer Info (or select a verified member) first'); return }
+    }
+
     const orderData = {
       order_type: 'pos',
       member_id: memberInfo?.status === 'active' ? memberInfo?.id : null,
@@ -543,8 +548,8 @@ export default function POSPage() {
                   </div>
                 )}
               </div>
-              <input type="text" placeholder="Name" value={customerInfo.name} onChange={(e) => setCustomerInfo(p => ({ ...p, name: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" />
-              <input type="text" placeholder="Phone" value={customerInfo.phone} onChange={(e) => setCustomerInfo(p => ({ ...p, phone: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" />
+              <input type="text" placeholder="Name *" value={customerInfo.name} onChange={(e) => setCustomerInfo(p => ({ ...p, name: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" />
+              <input type="text" placeholder="Phone *" value={customerInfo.phone} onChange={(e) => setCustomerInfo(p => ({ ...p, phone: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" />
               <input type="email" placeholder="Email" value={customerInfo.email} onChange={(e) => setCustomerInfo(p => ({ ...p, email: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" />
               <input type="text" placeholder="Address" value={customerInfo.address} onChange={(e) => setCustomerInfo(p => ({ ...p, address: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm" />
               <div className="grid grid-cols-2 gap-2">

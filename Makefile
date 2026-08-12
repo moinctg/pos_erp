@@ -16,8 +16,11 @@ help: ## Show this help
 
 # ─── Development ───────────────────────────────────────────────────────────
 
-dev: ## Start development environment (core: postgres, redis, backend, admin frontend)
-	$(DC) $(DC_FILE) $(DC_OVERRIDE) up -d
+dev: ## Start development environment (core, admin frontend as FAST prod build by default)
+	$(DC) $(DC_FILE) $(DC_OVERRIDE) -f docker/docker-compose.fast.yml up -d
+
+dev-hot: ## Start dev WITH hot reload (next dev) - use only on machines with spare CPU/RAM
+	$(DC) $(DC_FILE) $(DC_OVERRIDE) -f docker/docker-compose.hot.yml up -d
 
 dev-full: ## Start full dev stack (adds storefront, nginx, rabbitmq, minio, ai-service)
 	$(DC) $(DC_FILE) $(DC_OVERRIDE) --profile full up -d

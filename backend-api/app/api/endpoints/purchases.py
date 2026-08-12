@@ -116,6 +116,47 @@ async def list_purchase_orders(
     return PurchaseOrderListResponse(items=orders, total=total or 0, page=page, size=size)
 
 
+@router.get("/dashboard", response_model=PODashboardResponse)
+async def po_dashboard(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("purchase:read")),
+):
+    total_pos = (await db.execute(select(func.count(PurchaseOrder.id)))).scalar() or 0
+
+    pending_approval = (await db.execute(
+        select(func.count(PurchaseOrder.id)).where(PurchaseOrder.status == PurchaseOrderStatus.PENDING)
+    )).scalar() or 0
+
+    overdue = (await db.execute(
+        select(func.count(PurchaseOrder.id)).where(
+            PurchaseOrder.status.in_([PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PARTIALLY_RECEIVED]),
+            PurchaseOrder.expected_delivery_date.isnot(None),
+            PurchaseOrder.expected_delivery_date < date.today(),
+        )
+    )).scalar() or 0
+
+    received_this_month = (await db.execute(
+        select(func.coalesce(func.sum(PurchaseOrder.total_amount), 0)).where(
+            PurchaseOrder.status == PurchaseOrderStatus.RECEIVED,
+            func.date_trunc("month", PurchaseOrder.delivered_at) == func.date_trunc("month", datetime.now(timezone.utc)),
+        )
+    )).scalar() or 0
+
+    pending_total = (await db.execute(
+        select(func.coalesce(func.sum(PurchaseOrder.total_amount), 0)).where(
+            PurchaseOrder.status.in_([PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PARTIALLY_RECEIVED])
+        )
+    )).scalar() or 0
+
+    return PODashboardResponse(
+        total_pos=total_pos,
+        pending_approval=pending_approval,
+        overdue_deliveries=overdue,
+        received_this_month=float(received_this_month),
+        pending_receipt_total=float(pending_total),
+    )
+
+
 @router.get("/{po_id}", response_model=PurchaseOrderResponse)
 async def get_purchase_order(
     po_id: str,
@@ -436,47 +477,6 @@ async def vendor_performance(
         )
         for row in rows
     ]
-
-
-@router.get("/dashboard", response_model=PODashboardResponse)
-async def po_dashboard(
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_permission("purchase:read")),
-):
-    total_pos = (await db.execute(select(func.count(PurchaseOrder.id)))).scalar() or 0
-
-    pending_approval = (await db.execute(
-        select(func.count(PurchaseOrder.id)).where(PurchaseOrder.status == PurchaseOrderStatus.PENDING)
-    )).scalar() or 0
-
-    overdue = (await db.execute(
-        select(func.count(PurchaseOrder.id)).where(
-            PurchaseOrder.status.in_([PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PARTIALLY_RECEIVED]),
-            PurchaseOrder.expected_delivery_date.isnot(None),
-            PurchaseOrder.expected_delivery_date < date.today(),
-        )
-    )).scalar() or 0
-
-    received_this_month = (await db.execute(
-        select(func.coalesce(func.sum(PurchaseOrder.total_amount), 0)).where(
-            PurchaseOrder.status == PurchaseOrderStatus.RECEIVED,
-            func.date_trunc("month", PurchaseOrder.delivered_at) == func.date_trunc("month", datetime.now(timezone.utc)),
-        )
-    )).scalar() or 0
-
-    pending_total = (await db.execute(
-        select(func.coalesce(func.sum(PurchaseOrder.total_amount), 0)).where(
-            PurchaseOrder.status.in_([PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.PARTIALLY_RECEIVED])
-        )
-    )).scalar() or 0
-
-    return PODashboardResponse(
-        total_pos=total_pos,
-        pending_approval=pending_approval,
-        overdue_deliveries=overdue,
-        received_this_month=float(received_this_month),
-        pending_receipt_total=float(pending_total),
-    )
 
 
 @router.get("/{po_id}/receipts", response_model=list[PurchaseReceiptResponse])

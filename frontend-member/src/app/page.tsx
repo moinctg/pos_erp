@@ -7,6 +7,7 @@ import Header from '@/components/Header'
 import MegaMenu from '@/components/MegaMenu'
 import HeroBanner from '@/components/HeroBanner'
 import FlashSale from '@/components/FlashSale'
+import PromoStrip from '@/components/PromoStrip'
 import CategoryGrid from '@/components/CategoryGrid'
 import CategoryCarousel from '@/components/CategoryCarousel'
 import DealOfTheDay from '@/components/DealOfTheDay'
@@ -130,6 +131,11 @@ export default function HomePage() {
         {/* Flash Sale */}
         <AnimatedSection delay={200}>
           <FlashSale />
+        </AnimatedSection>
+
+        {/* Promo Strip (Hot Sale / Dynamic Info) */}
+        <AnimatedSection delay={100}>
+          <PromoStrip />
         </AnimatedSection>
 
         {/* Deal of the Day */}

@@ -506,6 +506,24 @@ export const promotionsAPI = {
   },
 }
 
+export const storefrontAPI = {
+  banners: {
+    list: (params?: any) => api.get('/storefront/banners', { params }),
+    create: (data: any) => api.post('/storefront/banners', data),
+    update: (id: string, data: any) => api.put(`/storefront/banners/${id}`, data),
+    delete: (id: string) => api.delete(`/storefront/banners/${id}`),
+  },
+  flashSale: {
+    get: () => api.get('/storefront/flash-sale'),
+    create: (data: any) => api.post('/storefront/flash-sale', data),
+    update: (id: string, data: any) => api.put(`/storefront/flash-sale/${id}`, data),
+    delete: (id: string) => api.delete(`/storefront/flash-sale/${id}`),
+    addItem: (configId: string, data: any) => api.post(`/storefront/flash-sale/${configId}/items`, data),
+    updateItem: (itemId: string, data: any) => api.put(`/storefront/flash-sale/items/${itemId}`, data),
+    deleteItem: (itemId: string) => api.delete(`/storefront/flash-sale/items/${itemId}`),
+  },
+}
+
 export const hrAPI = {
   dashboard: () => api.get('/hr/dashboard'),
   // Departments

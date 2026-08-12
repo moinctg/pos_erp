@@ -11,4 +11,6 @@ COPY . .
 
 EXPOSE 3000
 
-CMD ["pnpm", "dev"]
+# Default: PRODUCTION build (next build + next start). Light on CPU/RAM, no hot reload.
+# For hot reload (next dev) use the "dev-hot" compose profile / make dev-hot.
+CMD ["sh", "-c", "pnpm build && pnpm start"]

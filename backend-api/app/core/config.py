@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     MINIO_ACCESS_KEY: str = "minioadmin"
     MINIO_SECRET_KEY: str = "minioadmin"
     MINIO_BUCKET_PRODUCTS: str = "product-images"
+    MEDIA_DIR: str = "media"
     RABBITMQ_URL: str = "amqp://guest:guest@localhost:5672/"
     ELASTICSEARCH_URL: str = "http://localhost:9200"
 

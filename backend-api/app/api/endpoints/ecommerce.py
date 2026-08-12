@@ -21,6 +21,7 @@ from app.models.product import Product, Category
 from app.models.member import Member, MembershipStatus
 from app.models.order import Order, OrderItem, OrderType, PaymentMethod
 from app.models.user import User
+from app.models.storefront import StoreBanner, FlashSaleConfig, FlashSaleItem
 from app.schemas.member import MemberPublicProfile, CardOrderSummary, PurchasePeriodStats
 from app.services.stock_service import deduct_order_stock
 
@@ -41,9 +42,12 @@ async def _product_stock(db: AsyncSession, product_id) -> float:
 
 def _public_image_url(request: Request, stored_url: str | None) -> str | None:
     """Rewrite MinIO URLs (e.g. http://minio:9000/bucket/...) to the API media proxy
-    so browsers can actually load product images."""
+    so browsers can actually load product images. Local-disk media URLs (already
+    pointing at /ecommerce/media/...) are passed through unchanged."""
     if not stored_url:
         return None
+    if "/ecommerce/media/" in stored_url:
+        return stored_url
     try:
         parts = urlsplit(stored_url)
         if not parts.scheme or not parts.netloc:
@@ -58,12 +62,26 @@ def _public_image_url(request: Request, stored_url: str | None) -> str | None:
 
 @router.get("/media/{object_path:path}")
 async def get_media(object_path: str):
-    """Proxy a stored object (bucket/object) out of MinIO so the storefront can render images."""
-    from app.services.storage import _get_client
+    """Proxy a stored object (bucket/object) out of MinIO, or serve it from the
+    local filesystem when MinIO is not available, so the storefront can render images."""
     bucket, _, obj = object_path.partition("/")
     if not bucket or not obj:
         raise HTTPException(status_code=404, detail="Not found")
+
+    # 1) Local-disk fallback storage
+    from app.services.storage import _local_path
+    local_file = _local_path(bucket, obj)
+    if local_file.exists():
+        media_type = mimetypes.guess_type(obj)[0] or "application/octet-stream"
+        return Response(
+            content=local_file.read_bytes(),
+            media_type=media_type,
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    # 2) MinIO
     try:
+        from app.services.storage import _get_client
         client = _get_client()
         resp = client.get_object(bucket, obj)
         data = resp.read()
@@ -1002,3 +1020,86 @@ async def get_member_public_profile(
         this_year=this_year,
         recent_orders=recent,
     )
+
+
+@router.get("/banners")
+async def get_banners(
+    request: Request = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """Active storefront banner slides (hero / hot-sale / info). No auth required."""
+    result = await db.execute(
+        select(StoreBanner)
+        .where(StoreBanner.is_active == True)
+        .order_by(StoreBanner.sort_order.asc(), StoreBanner.created_at.desc())
+    )
+    banners = result.scalars().all()
+    return [
+        {
+            "id": str(b.id),
+            "section": b.section,
+            "title": b.title,
+            "subtitle": b.subtitle,
+            "cta_text": b.cta_text,
+            "link": b.link,
+            "bg": b.bg,
+            "accent": b.accent,
+            "emoji": b.emoji,
+            "decor_emojis": [e for e in (b.decor_emojis or "").split(",") if e] if b.decor_emojis else [],
+            "is_active": b.is_active,
+            "sort_order": b.sort_order,
+        }
+        for b in banners
+    ]
+
+
+@router.get("/flash-sale")
+async def get_flash_sale(request: Request = None, db: AsyncSession = Depends(get_db)):
+    """Active flash sale with discounted products. No auth required."""
+    now = datetime.now(timezone.utc)
+    result = await db.execute(
+        select(FlashSaleConfig)
+        .where(
+            FlashSaleConfig.is_active == True,
+            FlashSaleConfig.ends_at >= now,
+        )
+        .order_by(FlashSaleConfig.created_at.desc())
+        .limit(1)
+    )
+    config = result.scalar_one_or_none()
+    if not config:
+        return {"ends_at": None, "is_active": False, "items": []}
+
+    items_result = await db.execute(
+        select(FlashSaleItem)
+        .where(FlashSaleItem.config_id == config.id, FlashSaleItem.is_active == True)
+        .order_by(FlashSaleItem.sort_order.asc())
+    )
+    items = []
+    for it in items_result.scalars().all():
+        p = (await db.execute(select(Product).where(Product.id == it.product_id))).scalar_one_or_none()
+        if not p or not p.is_active:
+            continue
+        stock = it.stock
+        if stock <= 0:
+            try:
+                stock = await _product_stock(db, p.id)
+            except Exception:
+                stock = 0
+        items.append({
+            "id": str(it.id),
+            "product_id": str(p.id),
+            "name": p.name,
+            "sku": p.sku,
+            "price": p.selling_price,
+            "member_price": it.flash_price or p.member_price or p.selling_price,
+            "stock": stock,
+            "total": it.total_stock or stock,
+            "image": _public_image_url(request, p.image) if p.image else None,
+        })
+
+    return {
+        "ends_at": config.ends_at.isoformat(),
+        "is_active": config.is_active,
+        "items": items,
+    }
