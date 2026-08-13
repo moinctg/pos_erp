@@ -94,11 +94,12 @@ async def main():
             print("Vendor updates committed")
 
         # Create new vendors that don't exist
+        vendor_fields = {c.name for c in Vendor.__table__.columns}
         created = 0
         for v in VENDORS:
             res = await db.execute(select(Vendor).where(Vendor.vendor_code == v["vendor_code"]))
             if not res.scalar_one_or_none():
-                db.add(Vendor(**v, is_active=True))
+                db.add(Vendor(**{k: val for k, val in v.items() if k in vendor_fields}, is_active=True))
                 created += 1
         if created > 0:
             await db.commit()

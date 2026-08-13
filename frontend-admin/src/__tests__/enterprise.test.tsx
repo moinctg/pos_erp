@@ -118,7 +118,7 @@ describe('Product Form - Enterprise Fields', () => {
   })
 
   it('handles optional enterprise fields as undefined', () => {
-    const product = { name: 'Minimal', selling_price: 100 }
+    const product: any = { name: 'Minimal', selling_price: 100 }
     expect(product.hs_code).toBeUndefined()
   })
 
@@ -154,7 +154,7 @@ describe('Vendor Form - Enterprise Fields', () => {
   })
 
   it('handles optional bank fields', () => {
-    const vendor = { company_name: 'Test', phone: '01711111111' }
+    const vendor: any = { company_name: 'Test', phone: '01711111111' }
     expect(vendor.bank_name).toBeUndefined()
   })
 

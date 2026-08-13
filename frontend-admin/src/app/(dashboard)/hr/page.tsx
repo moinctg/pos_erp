@@ -145,7 +145,7 @@ function EmployeesTab({ search, setSearch, page, setPage }: any) {
         </button>
       </div>
 
-      <EmployeeFormModal open={showForm} onClose={() => { setShowForm(false); setEditing(null) }} onSubmit={(d) => createMut.mutate(d)} initial={editing} />
+      <EmployeeFormModal open={showForm} onClose={() => { setShowForm(false); setEditing(null) }} onSubmit={(d: any) => createMut.mutate(d)} initial={editing} />
 
       <div className="bg-white rounded-xl border overflow-x-auto">
         <table className="w-full text-sm">

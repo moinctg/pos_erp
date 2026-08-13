@@ -236,7 +236,11 @@ async def update_product(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("product:write")),
 ):
-    result = await db.execute(select(Product).where(Product.id == product_id))
+    result = await db.execute(
+        select(Product)
+        .options(selectinload(Product.category), selectinload(Product.brand))
+        .where(Product.id == product_id)
+    )
     product = result.scalar_one_or_none()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
@@ -245,8 +249,12 @@ async def update_product(
         setattr(product, key, val)
 
     await db.flush()
-    await db.refresh(product)
-    return product
+    result = await db.execute(
+        select(Product).where(Product.id == product.id).options(
+            selectinload(Product.category), selectinload(Product.brand)
+        )
+    )
+    return result.scalar_one()
 
 
 @router.delete("/{product_id}")
